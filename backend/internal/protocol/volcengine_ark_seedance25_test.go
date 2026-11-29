@@ -150,9 +150,11 @@ func TestVolcengineArkSeedance25SceneConstraints(t *testing.T) {
 		aspectRatio string
 		want        string
 	}{
-		{"keyframes keep selected ratio", []MediaReference{frame, last}, "", "9:16", "9:16"},
-		{"first frame keeps selected ratio", []MediaReference{frame}, "", "16:9", "16:9"},
+		{"keyframes follow the first-frame ratio", []MediaReference{frame, last}, "", "9:16", "adaptive"},
+		{"first frame follows the first-frame ratio", []MediaReference{frame}, "", "16:9", "adaptive"},
 		{"keyframes without ratio fall back to adaptive", []MediaReference{frame, last}, "", "", "adaptive"},
+		{"reference image keeps selected ratio", []MediaReference{regular}, "", "9:16", "9:16"},
+		{"text to video keeps selected ratio", nil, "", "9:16", "9:16"},
 		{"drama tail frame follows the tail image", []MediaReference{{ID: "first-frame", Role: "first_frame", URL: frame.URL}}, "image_to_video", "16:9", "adaptive"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
