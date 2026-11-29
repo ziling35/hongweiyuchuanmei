@@ -24,7 +24,7 @@ import { useExternalAssetSources } from "@/hooks/use-external-asset-sources";
 import { LEGACY_TEXT_THINKING_CONFIG, isThinkingLevel, resolveThinkingLevel, thinkingLevelsFor, type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
 import { modelCapabilityConfigFor, videoDurationAllowed, videoDurationOptions } from "@/lib/model-capabilities";
 import { preserveImageSettings as normalizeImageValue, mediaSettingIssues } from "@/lib/media-settings";
-import { inferVideoOperation, modelGroupReferenceLimits, resolveCompatibleModel, mergedImageCapabilityConfig, type ModelRequirements } from "@/lib/model-selection";
+import { modelGroupReferenceLimits, resolveCompatibleModel, mergedImageCapabilityConfig, type ModelRequirements } from "@/lib/model-selection";
 import type { BackendGenerationResult } from "@/services/api/generation-task";
 import type { Skill } from "@/services/api/skills";
 import type { GenerationTask } from "@/services/api/task-center";
@@ -99,6 +99,7 @@ import { CreationHistoryConflicts } from "./creation-history-conflicts";
 import { createCreationSubmitGate } from "./creation-submit-gate";
 import { useCreationConversationRoute } from "./use-creation-conversation-route";
 import { creationVideoConfig, creationVideoSettings } from "./creation-generation-config";
+import { creationVideoOperation, creationVideoReferenceMetadata, creationVideoReferenceModes, creationVideoReferenceModeIssue, resolveCreationVideoReferenceMode, type CreationVideoReferenceMode } from "./creation-video-reference-mode";
 import { trackSiteTrafficAction } from "@/services/site-traffic";
 
 const AssetLibraryPickerModal = lazy(() => import("@/components/assets/asset-library-picker-modal").then((module) => ({ default: module.AssetLibraryPickerModal })));
@@ -192,6 +193,8 @@ export default function CreatePage() {
     const [mode, setMode] = useState<CreationMode>(() => (workspaceTeamId ? "text" : initialComposerPreferences.mode || defaultCreationMode));
     const [prompt, setPrompt] = useState("");
     const [attachments, setAttachments] = useState<CreationAttachment[]>([]);
+    // 参考图用法：null 表示跟随数量与模型的默认值，用户手动选过才固定。
+    const [videoReferenceModeSelection, setVideoReferenceModeSelection] = useState<CreationVideoReferenceMode | null>(null);
     const promptRef = useRef(prompt);
     const attachmentsRef = useRef(attachments);
     const [draftReferences, setDraftReferences] = useState<CreationReference[]>([]);
@@ -293,6 +296,21 @@ export default function CreatePage() {
     );
     const imageProfile = useMemo(() => modelCapabilityConfigFor(config, selectedModel).image!, [config, selectedModel]);
     const videoProfile = useMemo(() => modelCapabilityConfigFor(config, selectedModel).video!, [config, selectedModel]);
+    // 参考图用法只参与视频模式：数量决定默认值，模型能力决定可选项。
+    const videoReferenceContext = useMemo(
+        () => ({
+            imageCount: attachments.filter(isImageAttachment).length,
+            maxImages: videoProfile.references.maxImages,
+            supportsReference: videoProfile.operations.includes("reference_to_video"),
+        }),
+        [attachments, videoProfile],
+    );
+    const videoReferenceMode = resolveCreationVideoReferenceMode(videoReferenceModeSelection, videoReferenceContext);
+    const videoReferenceModeIssues = useMemo(() => {
+        const issues = {} as Record<CreationVideoReferenceMode, string>;
+        for (const option of creationVideoReferenceModes) issues[option] = creationVideoReferenceModeIssue(option, videoReferenceContext);
+        return issues;
+    }, [videoReferenceContext]);
     const textThinkingConfig = useMemo(() => (mode === "text" ? modelCapabilityConfigFor(config, selectedModel).text?.thinking || LEGACY_TEXT_THINKING_CONFIG : undefined), [config, mode, selectedModel]);
     const textThinkingLevels = useMemo(() => thinkingLevelsFor(textThinkingConfig), [textThinkingConfig]);
     // 记住的档位已不被模型支持时按后端同一规则就近取档；没记住时用模型默认值。
@@ -944,6 +962,8 @@ export default function CreatePage() {
         const attachmentIds = new Set(attachments.map((item) => item.id));
         const references = mentionReferences.filter((item) => item.attachmentId && attachmentIds.has(item.attachmentId));
         setAttachments([]);
+        // 素材清空后参考图用法也回到跟随默认值，避免下次上传沿用上一批图的选择。
+        setVideoReferenceModeSelection(null);
         if (references.length) setPrompt((current) => removeCreationReferenceTokens(current, references));
     };
 
@@ -952,6 +972,7 @@ export default function CreatePage() {
         attachmentsRef.current = [];
         setPrompt("");
         setAttachments([]);
+        setVideoReferenceModeSelection(null);
         setDraftReferences([]);
         window.requestAnimationFrame(() => composerFocusRef.current?.focus());
     };
@@ -1064,17 +1085,18 @@ export default function CreatePage() {
             releaseSubmitGate();
             return;
         }
-        const settings = { ratio, seconds, quality, videoQuality, count };
+        // 参考图用法决定 operation、帧标识和素材角色，三者必须一起进本次请求。
+        const settings = { ratio, seconds, quality, videoQuality, count, ...(mode === "video" ? { videoReferenceMode } : {}) };
         const references = selectedCreationReferences(text, mentionReferences);
         // 后端对图片和视频使用不同的参考字段；这里先拆分，避免媒体类型在写入任务时被误判。
         const { referenceImages, referenceVideos, referenceAudios } = splitCreationAttachments(attachments);
-        const videoOperation = inferVideoOperation({
-            textCount: text ? 1 : 0,
+        const videoOperation = creationVideoOperation(videoReferenceMode, {
             imageCount: referenceImages.length,
             videoCount: referenceVideos.length,
             audioCount: referenceAudios.length,
-            characterCount: 0,
         });
+        const videoReferenceImageIds = referenceImages.map((image) => image.id);
+        const videoReferenceMetadata = mode === "video" ? creationVideoReferenceMetadata(videoReferenceMode, videoReferenceImageIds) : {};
         const skillReferences = hasSkillLibraryAccess() ? references.flatMap((reference) => (reference.skill ? [reference.skill] : [])) : [];
         let runtime: CreationRuntime;
         try {
@@ -1273,7 +1295,7 @@ export default function CreatePage() {
                         referenceVideos,
                         referenceAudios,
                         signal: requestLifecycle.signal,
-                        metadata: { source: "create-page", conversationId: activeConversation.id, messageId: assistantMessage.id, videoEditOperation: videoOperation, ...referenceMetadata },
+                        metadata: { source: "create-page", conversationId: activeConversation.id, messageId: assistantMessage.id, videoEditOperation: videoOperation, ...videoReferenceMetadata, ...referenceMetadata },
                         onTaskUpdate: bindTask,
                         ...retryContext,
                     }),
@@ -1503,6 +1525,7 @@ export default function CreatePage() {
         setQuality(nextSettings.quality);
         setVideoQuality(nextSettings.videoQuality);
         setCount(nextSettings.count);
+        setVideoReferenceModeSelection(nextSettings.videoReferenceMode ?? null);
         if (nextMode === "image") rememberImageSettings({ ratio: nextSettings.ratio, quality: nextSettings.quality, count: nextSettings.count });
         if (nextMode === "video") rememberVideoSettings({ ratio: nextSettings.ratio, seconds: nextSettings.seconds, videoQuality: nextSettings.videoQuality });
     };
@@ -1644,6 +1667,9 @@ export default function CreatePage() {
         modelRequirements,
         imageProfile,
         videoProfile,
+        videoReferenceMode,
+        onVideoReferenceModeChange: setVideoReferenceModeSelection,
+        videoReferenceModeIssues,
         config: generationConfig,
         onModelChange: (value: string) => updateConfig(mode === "text" ? "textModel" : mode === "image" ? "imageModel" : "videoModel", value),
         ratio,

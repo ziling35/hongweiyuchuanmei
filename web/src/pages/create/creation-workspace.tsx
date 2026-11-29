@@ -41,6 +41,7 @@ import { type CreationReference } from "./creation-references";
 import { hasCreationReferenceDrop, readCreationReferenceDrop, type CreationReferenceDrop } from "./creation-reference-drop";
 import { creationAttachmentKind, type CreationAttachment, type CreationMode } from "./creation-assets";
 import { countOptions, modeLabels, qualityOptions, resolutionOptions, type CreationShotRailEntry } from "./creation-types";
+import { creationVideoReferenceModeLabels, creationVideoReferenceModes, type CreationVideoReferenceMode } from "./creation-video-reference-mode";
 import { creationMessageNeedsResultSync } from "./creation-conversations";
 import "./creation-product.css";
 import "./creation-scrollbars.css";
@@ -192,6 +193,11 @@ type ComposerProps = {
     setTransparentBackground: (value: string) => void;
     videoQuality: string;
     setVideoQuality: (value: string) => void;
+    /** 参考图用法（首帧 / 首尾帧 / 参考图）；只在视频模式且已添加参考图时展示。 */
+    videoReferenceMode: CreationVideoReferenceMode;
+    onVideoReferenceModeChange: (mode: CreationVideoReferenceMode) => void;
+    /** 每个用法当前不可用的原因，空字符串表示可选。 */
+    videoReferenceModeIssues: Record<CreationVideoReferenceMode, string>;
     count: string;
     setCount: (value: string) => void;
     textStreaming: boolean;
@@ -612,6 +618,7 @@ export function CreationComposer(props: ComposerProps) {
                         showOptionPrices
                         variant="creation"
                     />
+                    {props.mode === "video" && referenceCounts.image > 0 ? <VideoReferenceModeMenu value={props.videoReferenceMode} issues={props.videoReferenceModeIssues} disabled={interactionBusy} onChange={props.onVideoReferenceModeChange} /> : null}
                     {props.mode === "video" || (props.mode === "image" && imageSettingsSupported) ? <GenerationSettingsMenu {...props} /> : null}
                     {props.mode === "video" ? <DurationMenu profile={props.videoProfile} seconds={props.seconds} onChange={props.setSeconds} /> : null}
                     {props.mode === "text" ? (
@@ -1050,6 +1057,62 @@ function DurationMenu({ profile, seconds, onChange, protocol }: { profile: Video
             <button type="button" className="creation-chat-control is-duration" aria-label={`视频时长：${value}秒`}>
                 <Clock3 />
                 <span>{value}s</span>
+                <ChevronDown className={open ? "is-open" : ""} />
+            </button>
+        </Popover>
+    );
+}
+
+// 参考图用法：创作页没有画布节点，用一张显式开关说明这批图是首帧、首尾帧还是参考图，
+// 否则上传一张图会被历史语义直接当作首帧。
+const videoReferenceModeHints: Record<CreationVideoReferenceMode, string> = {
+    first: "第一张图作为首帧，其余图片按参考图提交",
+    frames: "前两张图分别作为首帧和尾帧",
+    reference: "全部图片作为参考图，不固定首尾画面",
+};
+
+function VideoReferenceModeMenu({ value, issues, disabled, onChange }: { value: CreationVideoReferenceMode; issues: Record<CreationVideoReferenceMode, string>; disabled: boolean; onChange: (mode: CreationVideoReferenceMode) => void }) {
+    const [open, setOpen] = useState(false);
+    const label = creationVideoReferenceModeLabels[value];
+    return (
+        <Popover
+            open={open}
+            onOpenChange={setOpen}
+            trigger="click"
+            placement="bottom"
+            arrow={false}
+            classNames={{ root: "creation-control-popover", container: "creation-control-popover-surface", content: "creation-control-popover-content" }}
+            content={
+                <div className="creation-parameter-menu">
+                    <SettingSection title="参考图用法" value={label}>
+                        <div className="creation-choice-grid is-ratio">
+                            {creationVideoReferenceModes.map((mode) => {
+                                const issue = issues[mode];
+                                return (
+                                    <Tooltip key={mode} title={issue || videoReferenceModeHints[mode]}>
+                                        <button
+                                            type="button"
+                                            aria-pressed={mode === value}
+                                            className={mode === value ? "is-selected" : ""}
+                                            disabled={disabled || Boolean(issue)}
+                                            onClick={() => {
+                                                onChange(mode);
+                                                setOpen(false);
+                                            }}
+                                        >
+                                            {creationVideoReferenceModeLabels[mode]}
+                                        </button>
+                                    </Tooltip>
+                                );
+                            })}
+                        </div>
+                    </SettingSection>
+                </div>
+            }
+        >
+            <button type="button" className="creation-chat-control" disabled={disabled} aria-label={`参考图用法：${label}`} aria-haspopup="dialog">
+                <ImageIcon />
+                <span>{label}</span>
                 <ChevronDown className={open ? "is-open" : ""} />
             </button>
         </Popover>

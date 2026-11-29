@@ -3,13 +3,14 @@ import type { GenerationTask, TaskStatus } from "@/services/api/task-center";
 import { formatVideoResolutionLabel as videoResolutionLabel, VIDEO_RESOLUTION_OPTIONS } from "@/lib/video-generation-options";
 import { imageQualityDescription, imageQualityLabel } from "@/lib/image-quality";
 import type { CreationAttachment, CreationMode } from "./creation-assets";
+import type { CreationVideoReferenceMode } from "./creation-video-reference-mode";
 import type { CreationReference } from "./creation-references";
 import { currentLocale, translate } from "@/i18n";
 
 export type { CreationMode };
 
 export type CreationStatus = "streaming" | "pending" | "done" | "error" | "cancelled";
-export type CreationSettings = { ratio: string; seconds: string; quality: string; videoQuality: string; count: string };
+export type CreationSettings = { ratio: string; seconds: string; quality: string; videoQuality: string; count: string; videoReferenceMode?: CreationVideoReferenceMode };
 export type CreationRetryContext = GenerationRetryContext & { retryContextsByBatchIndex?: GenerationRetryContext[] };
 
 export type CreationMessage = {
