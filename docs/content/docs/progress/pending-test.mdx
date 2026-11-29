@@ -430,6 +430,13 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 - 短剧「上一段尾帧当首帧」那条路径仍固定 `adaptive`（跟随尾帧比例），由插件 `requestBindings` 保留，`protocol` 层用例已覆盖。该 provider 不再出现在 `provider_drama_references_test.go` / `drama_video_provider_continuity_test.go` 的官方协议行里（那两条链路依赖官方注册表），相关 app 用例本机缺 cgo + SQLite 未运行。
 - [ ] 降级后的首次切换：重启后端，登记表里该插件会被标记 `withdrawn` 并从可用列表消失；到「插件 → 导入插件」上传 `custom-plugins/volcengine-ark-seedance-25.yingce-plugin`，确认来源变为 `uploaded`、版本 `1.0.3`，且之后再升级镜像不会被内置包覆盖。
 
+## Wan 3.0 视频（tp-api 网关）自建插件
+
+- 已实现：`chinadatapay-wan3-video` 走 `POST /api/v1/services/aigc/video-generation/video-synthesis` 创建、`GET /api/v1/tasks/{task_id}` 轮询，Bearer 网关 Token 鉴权，路径声明 `originPath` 且不发送 `X-DashScope-Async`（由网关代发）。provider 合同以官方 `dashscope-wan3-video` 为基线改造：媒体角色映射、首尾帧互斥、10/5/5 数量上限、2–30 秒或 `-1` 时长、480P/720P/1080P 分辨率、`file`/`link` 需开 `prompt_extend` 全部沿用。
+- 自动测试覆盖：创建路径与请求头、`parameters.resolution` 转大写与 `prompt_extend` 默认值、首尾帧顺序与 `type` 映射、首尾帧与全能参考混用被拒、`output.task_id` 解析、`RUNNING`→处理中、`SUCCEEDED` 取 `output.video_url`、`UNKNOWN` 按失败处理、`FAILED` 带出 `code/message`。
+- [ ] 用真实网关 Token 验收文生视频、首帧、首尾帧、参考图/视频/音频与 `duration=-1`，核对 `usage.output_video_duration` 与网关账单；结果链接 24 小时有效，需确认宿主已落库。
+- [ ] 核对网关的 4xx 错误（`invalid_wan_input`、`invalid_wan_duration`、`invalid_wan_resolution`）在用户侧显示为上游原因而不是通用失败文案。
+
 ## WeNew API H3 视频协议
 
 - 已实现：`wenew-h3-video` 使用 `product=h3_video` 和 `/api/v1/tasks`；参考图片/音频与独立首尾帧字段分流，回调位于顶层，短剧图片引用转换为 `<Picture N>`。产品固定输出有声视频，不发送未声明的 `params.audio`。
