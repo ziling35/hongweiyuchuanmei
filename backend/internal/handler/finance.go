@@ -654,6 +654,7 @@ func RegisterFinanceRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, gin.H{"order": order})
 	})
+	registerCreditLedgerRoutes(r, svc)
 }
 
 func saveChannelModel(c *gin.Context, svc *service.Service, id string) {

@@ -1,4 +1,5 @@
-import { http } from "@/services/api/request";
+import { downloadAdminCSV } from "@/services/api/admin-csv";
+import { compactApiParams, http } from "@/services/api/request";
 import type { ModelTag } from "@/lib/model-tags";
 import type { AuthLoginMode } from "@/services/api/auth";
 
@@ -651,4 +652,48 @@ export function resolveAdminBillingOrder(id: string, input: { action: "settle" |
 
 export function resolveAdminBillingOrders(input: { ids: string[]; action: "settle" | "refund"; note: string }) {
     return http.post<{ resolvedCount: number; failed: Array<{ id: string; message: string }> }>("/admin/billing-orders/batch-resolve", input);
+}
+
+/** 后台积分流水的变动类型；与后端 CreditLedgerType 对齐，预授权不在资金流水口径内。 */
+export type AdminCreditLedgerType = "redeem" | "payment_topup" | "admin_grant" | "consume" | "refund" | "admin_adjustment" | "signup_bonus" | "checkin_bonus" | "referral_commission" | "team_transfer";
+
+export type AdminCreditLedgerEntry = {
+    id: string;
+    userId: string;
+    teamId?: string;
+    type: AdminCreditLedgerType;
+    /** 后端给出的中文类型名，列表与 CSV 使用同一文案。 */
+    typeLabel: string;
+    amountMicrocredits: number;
+    availableAfterMicrocredits: number;
+    reservedAfterMicrocredits: number;
+    billingOrderId?: string;
+    paymentOrderId?: string;
+    redeemCodeId?: string;
+    actorUserId?: string;
+    model?: string;
+    channelId?: string;
+    scene?: string;
+    note?: string;
+    createdAt: string;
+    /** 北京时间文案，与导出的 CSV 完全一致。 */
+    createdAtLabel: string;
+    userDisplayName?: string;
+    userAccount?: string;
+    userEmail?: string;
+};
+
+export type AdminCreditLedgerSummary = { creditMicrocredits: number; debitMicrocredits: number; netMicrocredits: number; count: number };
+
+export type AdminCreditLedgerFilters = { type?: string; keyword?: string; from?: string; to?: string };
+
+export function listAdminCreditLedger(params: AdminCreditLedgerFilters & { page?: number; pageSize?: number } = {}, signal?: AbortSignal) {
+    return http.get<{ entries: AdminCreditLedgerEntry[]; summary: AdminCreditLedgerSummary; total: number; page: number; limit: number }>("/admin/credit-ledger", {
+        params: compactApiParams(params),
+        signal,
+    });
+}
+
+export function exportAdminCreditLedger(params: AdminCreditLedgerFilters = {}) {
+    return downloadAdminCSV("/admin/credit-ledger/export.csv", params);
 }

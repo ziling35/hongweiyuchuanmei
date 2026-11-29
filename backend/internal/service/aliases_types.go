@@ -65,6 +65,10 @@ type (
 	AdminChannelPage                       = app.AdminChannelPage
 	AdminChannelReference                  = app.AdminChannelReference
 	AdminCreditAdjustmentRequest           = app.AdminCreditAdjustmentRequest
+	AdminCreditLedgerEntry                 = app.AdminCreditLedgerEntry
+	AdminCreditLedgerPage                  = app.AdminCreditLedgerPage
+	AdminCreditLedgerQuery                 = app.AdminCreditLedgerQuery
+	AdminCreditLedgerSummary               = app.AdminCreditLedgerSummary
 	AdminListQuery                         = app.AdminListQuery
 	AdminLogicalModel                      = app.AdminLogicalModel
 	AdminLogicalRoute                      = app.AdminLogicalRoute
