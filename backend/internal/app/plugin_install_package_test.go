@@ -23,7 +23,7 @@ func TestUploadedSeedance1130PackageInstalls(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install failed: %v", err)
 	}
-	if result.PluginView.Manifest.ID != "tack2ai-seedance-2-5-1130" || result.PluginView.Manifest.Version != "1.0.2" {
+	if result.PluginView.Manifest.ID != "tack2ai-seedance-2-5-1130" || result.PluginView.Manifest.Version != "1.0.3" {
 		t.Fatalf("installed plugin = %#v", result.PluginView.Manifest)
 	}
 	if result.PluginView.SHA256 != pluginHash(data) {

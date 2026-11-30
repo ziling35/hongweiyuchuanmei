@@ -8,9 +8,9 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 ## 源点动力 Seedance 2.5（OpenAI 兼容）视频插件与 `references` 编号布局
 
 - 已实现（宿主）：`backend/internal/protocol/video_references.go` 新增 `references` layout 读取器——读顶层 `references[]` 中 `type=image` 的项占号（`first_frame` / `last_frame` / `reference_image` 都占号，参考视频与参考音频不占号），没有 `references` 时回退 `input_reference.image_url` / `file_id`；覆盖用例 `TestReferenceObjectListLayout`（含单图回退、未知 layout 仍无效、`references` 形状错误必须报错）。
-- 已实现（插件）：自建插件 `tack2ai-seedance-2-5-1130` 1.0.2（`POST /v1/videos` + `GET /v1/videos/{id}` + `GET /v1/videos/{id}/content`，不带 `X-TD-Contract`；单图走顶层 `input_reference.image_url`，多素材走顶层 `references[{type,role,url}]`）。**1.0.2 故意不声明 `videoReferences`**：没有该 layout 读取器的后端会拒绝整个包，所以先发可导入的回退版，短剧正文按资产名称描述。
-- 本地验证：`go test ./internal/protocol`、`go test ./internal/app -run TestUploadedSeedance1130PackageInstalls`（导入运行时路径：解析、校验、写登记表、重复导入幂等）、`go vet ./internal/protocol` 均通过；`node custom-plugins/build.mjs tack2ai-seedance-2-5-1130` 打包 1.0.2，sha256 `5deeb55c…811a48145d`。
-- [ ] 待发：后端部署带 `references` 读取器的版本后，发布插件 1.0.3 并声明 `videoReferences: {layout: "references", token: "参考图{n}"}`，恢复短剧「参考图N」编号能力。
+- 已实现（插件）：自建插件 `tack2ai-seedance-2-5-1130` 1.0.3（`POST /v1/videos` + `GET /v1/videos/{id}` + `GET /v1/videos/{id}/content`，不带 `X-TD-Contract`；单图走顶层 `input_reference.image_url`，多素材走顶层 `references[{type,role,url}]`），声明 `videoReferences: {layout: "references", token: "参考图{n}"}`，恢复短剧「参考图N」编号。1.0.2 是不声明该合同的回退版（旧后端可装，正文须写资产名称），两版插件 ID 相同，后端升级后原地导入 1.0.3 即可。
+- 本地验证：`go test ./internal/protocol`（含 `TestTack2AISeedance1130ReferenceNumbering`：三张图 → 参考图1/2/3、参考视频不占号、单图回退 `input_reference` 记为参考图1）、`go test ./internal/app -run TestUploadedSeedance1130PackageInstalls`（导入运行时路径：解析、校验、写登记表、重复导入幂等）、`go vet ./internal/protocol` 均通过；`node custom-plugins/build.mjs tack2ai-seedance-2-5-1130` 打包 1.0.3，sha256 `04ba8a51…6570396e6b`。
+- [ ] 待部署：后端必须是含 `references` 读取器的版本（提交 `120e8a4e` 起），否则 1.0.3 会在导入阶段被判为无效合同；确认后用 1.0.3 覆盖 1.0.2。
 - [ ] 真机验收（编号版）：导入 1.0.3 后在短剧某段引用两个角色 + 一个场景，正文写「参考图1/参考图2/参考图3」，确认预演不再报「未声明参考图编号规则」，且上游实际收到的 `references[]` 顺序与编号一一对应；同时确认单个参考视频/音频不占图片编号。
 - [ ] 确认上游模型是否认「参考图N」这一写法：三份 OpenAI 兼容接口文档只给了 `references[]` 字段，没说明正文引用语法。若不认，只改插件 `videoReferences.token`，不需要改宿主。
 - [ ] 核对 `size` 语义：该接口只有一个 `size` 字段（示例 `1280x720`，同时声明 480p/720p/1080p 档位），插件按「像素尺寸 → 清晰度档位 → 比例字符串」只发一个值；需真机确认哪种写法被接受，必要时改用 `providerOptions.tack2ai-seedance-2-5-1130.body.size` 覆盖。

@@ -9,7 +9,7 @@
 - 创建：`POST /videos`（`application/json`）。
 - 查询：`GET /videos/{{taskId}}`。
 - 下载：`GET /videos/{{taskId}}/content`（`Accept: video/mp4`；上游可能 `302` 到临时签名链接，跟随跨站跳转时不转发 `Authorization`）。
-- 关键声明：`requiresPublicMediaUrls: true`、`detachedPolling: true`、`resultKind: video`、`resultEphemeral: true`；**不声明** `videoReferences`（本包为旧后端回退版，见「参考图编号」）、**不声明** `idempotentCreate`、**不声明** `cancel`。
+- 关键声明：`requiresPublicMediaUrls: true`、`detachedPolling: true`、`resultKind: video`、`resultEphemeral: true`、`videoReferences: {layout: "references", token: "参考图{n}"}`（见「参考图编号」）；**不声明** `idempotentCreate`、**不声明** `cancel`。
 
 上游是 `doubao-seedance-2-5-260628` 的 **OpenAI 兼容协议**入口（不带 `X-TD-Contract`）。它与 `tack2ai-seedance-25`（`td.video.v1`，`POST /v1/videos` + `GET /v1/tasks/{id}`）是两条独立入口：路径、鉴权头和请求体都不同，互不替代。
 
@@ -87,15 +87,18 @@
 
 ## 参考图编号
 
-本包（1.0.2）**不声明** `videoReferences`，因此不含短剧「参考图N」编号能力，宿主按「普通图片附件」协议处理：
+短剧的「参考图N」编号靠 `videoReferences` 合同：`layout` 决定宿主从请求体哪个字段按顺序读图片槽位，`token` 决定每个槽位在提示词里的写法。本插件声明：
 
-- 段预演返回 `referenceAttachmentsOnly: true`，并在正文前加资产名清单表头；
-- 制作台和 AI 撰稿按角色、造型、场景、道具名称描述画面；
-- 正文出现「参考图N」时，预演和准入都会拒绝（`视频协议 tack2ai-seedance-2-5-1130 未声明参考图编号规则`），不会按猜测顺序把图片发出去。
+```json
+"videoReferences": { "layout": "references", "token": "参考图{n}" }
+```
 
-这是刻意的版本切分：编号合同要求宿主端存在 `references` layout 读取器（读顶层 `references[]` 中 `type=image` 的项，并按顺序回退单图 `input_reference.image_url` / `file_id`）。没有该读取器的后代会把带 `videoReferences` 的包拒绝在导入阶段（`插件包校验失败…若使用 videoReferences，请确认当前影策后端支持该参考图布局`）。
-
-宿主升级后，导入下一个声明 `videoReferences: { layout: "references", token: "参考图{n}" }` 的插件版本即可恢复编号；届时宿主按实际发出的槽位顺序绑定编号（第 1 张图 = `参考图1`），正文引用了本次不发送或没有图片的资产时预演与准入都会拒绝。`token` 与逻辑编号同形，正文不发生字面改写；若上游模型实际不认「参考图N」，只改 `token`，不用改宿主。
+- `layout: references` 读顶层 `references[]`，只统计 `type=image` 的项（`first_frame` / `last_frame` / `reference_image` 都占号，参考视频与参考音频不占号）；没有 `references` 时回退读顶层 `input_reference.image_url`（或 `file_id`），记为参考图1。
+- 宿主按实际发出的槽位顺序绑定编号：第 1 张图 = `参考图1`……。正文引用了本次不发送、或没有图片的资产时，预演与准入都会拒绝，不会按猜测顺序发送。
+- `token` 与逻辑编号同形，正文不发生字面改写；要换成 `@图片{n}` 这类写法时只改 `token`（同源的火山方舟 Seedance 系列插件用 `参考图{n}`）。
+- 该合同要求宿主端存在 `references` layout 读取器；装到没有这个读取器的旧后端，会在导入阶段被拒绝（`插件包校验失败…若使用 videoReferences，请确认当前影策后端支持该参考图布局`），不会静默丢参考图。
+- 上游文档给出的是 `references[]` 字段形状，没有说明正文引用参考图的确切写法（`参考图1` 还是别的）。真机联调若发现模型不认该写法，只改 `token`，不用改宿主。
+- 版本注记：1.0.2 是不声明该合同的回退版（旧后端可装，正文须写资产名称）；1.0.3 起恢复编号能力，插件 ID 不变，后端升级后原地导入即可。
 
 ## 状态词表
 
@@ -190,7 +193,7 @@ curl -sS 'https://ai.tack2ai.cn/v1/videos/TASK_ID/content' -H "Authorization: Be
   "apiVersion": "yingce.plugin/v2",
   "id": "tack2ai-seedance-2-5-1130",
   "name": "源点动力 Seedance 2.5 视频（OpenAI 兼容）",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "影策",
   "description": "源点动力（ai.tack2ai.cn）doubao-seedance-2-5-260628 的 OpenAI 兼容视频协议插件：POST /v1/videos 提交、GET /v1/videos/{id} 轮询、GET /v1/videos/{id}/content 下载成片。单张参考图走 input_reference，多素材走 references[]（type/role/url），请求不携带 X-TD-Contract 头。",
   "permissions": [
@@ -229,6 +232,10 @@ curl -sS 'https://ai.tack2ai.cn/v1/videos/TASK_ID/content' -H "Authorization: Be
         "auth": {
           "type": "bearer",
           "field": "apiKey"
+        },
+        "videoReferences": {
+          "layout": "references",
+          "token": "参考图{n}"
         },
         "parameters": [
           {

@@ -252,11 +252,61 @@ func TestTack2AISeedance1130ResultEndpoint(t *testing.T) {
 	}
 }
 
-// 1.0.2 是不声明 videoReferences 的回退版：编号能力由后端是否带 references layout 决定，
-// 这里锁住「本包确实不声明」这一事实，避免打包出来的版本与文档不一致。
-func TestTack2AISeedance1130UsesAttachmentsOnly(t *testing.T) {
+// 1.0.3 起声明编号合同：宿主按 references layout 核对槽位，图片按顺序占号，
+// 参考视频不占号；单图走 input_reference 时记为参考图1。
+func TestTack2AISeedance1130ReferenceNumbering(t *testing.T) {
 	adapter := tack2aiSeedance1130Adapter(t)
-	if rule := adapter.Metadata().VideoReferences; rule != nil {
-		t.Fatalf("1.0.2 must not declare videoReferences: %#v", rule)
+	rule := adapter.Metadata().VideoReferences
+	if rule == nil || rule.Layout != "references" || rule.Token != "参考图{n}" {
+		t.Fatalf("video references = %#v", rule)
+	}
+	request := GenerationRequest{
+		Capability: CapabilityVideo,
+		Model:      "doubao-seedance-2-5-260628",
+		Prompt:     "参考图2走向参考图1，最后停在参考图3",
+		Images: []MediaReference{
+			{ID: "cast:a", Role: "reference_image", URL: "https://cdn.example.com/a.jpg", Kind: "image"},
+			{ID: "cast:b", Role: "reference_image", URL: "https://cdn.example.com/b.jpg", Kind: "image", Order: 1},
+			{ID: "resource:c", Role: "reference_image", URL: "https://cdn.example.com/c.jpg", Kind: "image", Order: 2},
+		},
+		Videos: []MediaReference{{ID: "video:d", URL: "https://cdn.example.com/d.mp4", Kind: "video"}},
+	}
+	create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := RequestSpec{Body: manifestTestBody(t, create)}
+	bound, err := rule.Bind(request, &spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"cast:a": "参考图1", "cast:b": "参考图2", "resource:c": "参考图3"} {
+		if bound.Tokens[id] != want {
+			t.Fatalf("token for %s = %q, want %q", id, bound.Tokens[id], want)
+		}
+	}
+	if token, ok := bound.Tokens["video:d"]; ok {
+		t.Fatalf("reference video must not take a number: %q", token)
+	}
+	if limit, limited := rule.ImageLimit("doubao-seedance-2-5-260628", "reference_to_video"); limited {
+		t.Fatalf("unexpected image limit: %d", limit)
+	}
+	single := GenerationRequest{
+		Capability: CapabilityVideo,
+		Model:      "doubao-seedance-2-5-260628",
+		Prompt:     "参考图1缓慢推近",
+		Images:     []MediaReference{{ID: "only", URL: "https://cdn.example.com/solo.jpg", Kind: "image"}},
+	}
+	singleCreate, err := adapter.BuildCreate(context.Background(), RequestContext{Request: single})
+	if err != nil {
+		t.Fatal(err)
+	}
+	singleSpec := RequestSpec{Body: manifestTestBody(t, singleCreate)}
+	singleBound, err := rule.Bind(single, &singleSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if singleBound.Tokens["only"] != "参考图1" {
+		t.Fatalf("single image token = %q", singleBound.Tokens["only"])
 	}
 }
