@@ -70,6 +70,7 @@ import {
     creationVideoAsset,
     removeCreationAttachment,
     splitCreationAttachments,
+    splitCreationDroppedFiles,
     type CreationAttachment,
 } from "./creation-assets";
 import { creationLibraryDisabledReason, creationLibrarySelectionToAttachments } from "./creation-library";
@@ -909,8 +910,10 @@ export default function CreatePage() {
         if (!requireCreationLogin() || busy || referenceReplacementBusy || referenceDropLock.current) return;
         const maxImages = mode === "video" ? videoReferenceLimits?.maxImages || 0 : maxReferences;
         const maxAttachments = mode === "video" ? Infinity : maxReferences;
-        if (maxImages <= 0) {
-            toast.warning("当前模型或模式不支持参考图");
+        // 视频模式按类型分别限流（图片/视频/音频），其余模式共用参考内容总数。
+        const referenceLimit = mode === "video" && videoReferenceLimits ? videoReferenceLimits.maxImages + videoReferenceLimits.maxVideos + videoReferenceLimits.maxAudios : maxReferences;
+        if (referenceLimit <= 0) {
+            toast.warning("当前模型或模式不支持参考内容");
             return;
         }
         const scope = getActiveUserScope();
@@ -931,24 +934,32 @@ export default function CreatePage() {
                 setAttachments(next);
                 return;
             }
-            const files = drop.files.filter((file) => file.type.startsWith("image/"));
-            if (files.length !== drop.files.length) toast.warning("这里只能拖入图片文件");
-            // 逐张上传，先检查容量；多文件保留原始顺序，失败不阻止后续合法图片。
-            for (const file of files) {
+            // 图片、视频、音频和文档都按当前模式的规则上传，不支持的类型只提示不打断。
+            const { accepted, rejected } = splitCreationDroppedFiles(mode, drop.files);
+            if (rejected.length) toast.warning(`已忽略 ${rejected.length} 个当前模式不支持的文件`);
+            // 逐个上传，先检查容量；多文件保留原始顺序，失败不阻止后续合法文件。
+            for (const file of accepted) {
                 if (!active()) break;
-                if (attachmentsRef.current.length >= maxAttachments || attachmentsRef.current.filter((item) => item.type.startsWith("image/")).length >= maxImages) {
+                if (attachmentsRef.current.length >= referenceLimit) {
                     toast.warning(t("create.page.referenceLimitExceeded"));
                     break;
                 }
                 try {
                     const { asset, attachment } = await uploadCreationAsset(file);
                     if (!active()) break;
+                    const merged = appendCreationReference(attachmentsRef.current, attachment, Infinity, Infinity);
+                    // 同一个文件重复拖入时既不加卡片，也不占名额。
+                    if (merged.length === attachmentsRef.current.length) continue;
+                    const reconciled = mode === "video" && videoReferenceLimits ? reconcileCreationAttachmentLimits(merged, [], videoReferenceLimits) : reconcileCreationAttachmentLimit(merged, [], maxReferences);
+                    if (reconciled.attachments.length < merged.length) {
+                        toast.warning(t("create.page.referenceLimitExceeded"));
+                        break;
+                    }
                     if (asset) addAsset(asset);
-                    const next = appendCreationReference(attachmentsRef.current, attachment, maxImages, maxAttachments);
-                    attachmentsRef.current = next;
-                    setAttachments(next);
+                    attachmentsRef.current = reconciled.attachments;
+                    setAttachments(reconciled.attachments);
                 } catch (error) {
-                    if (active()) toast.error(error instanceof Error ? error.message : "参考图上传失败");
+                    if (active()) toast.error(error instanceof Error ? error.message : "参考内容上传失败");
                 }
             }
         } catch (error) {

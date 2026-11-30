@@ -109,7 +109,7 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
         await act(async () => root.render(<CreationComposer {...props} />));
         const editor = host.querySelector("textarea, [contenteditable]")!;
         expect(await fire(editor, "dragover", transfer)).toBe(true);
-        expect(host.textContent).toContain("松开添加参考图");
+        expect(host.textContent).toContain("松开添加参考内容");
         expect(await fire(editor, "drop", transfer)).toBe(true);
         expect(drops).toEqual([{ kind: "files", files: [file] }]);
         await fire(editor, "drop", { types: [CREATION_IMAGE_DRAG_TYPE], files: [], items: [], getData: () => JSON.stringify({ messageId: "done", resultKey: "resource:image" }) });

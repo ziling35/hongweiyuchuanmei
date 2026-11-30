@@ -443,7 +443,7 @@ export function CreationComposer(props: ComposerProps) {
         >
             {referenceDragOver || props.referenceDropBusy ? (
                 <div className="creation-reference-drop-hint" role="status">
-                    {props.referenceDropBusy ? "正在添加参考图…" : "松开添加参考图"}
+                    {props.referenceDropBusy ? "正在上传参考内容…" : "松开添加参考内容"}
                 </div>
             ) : null}
             <div className="creation-chat-writing-surface">

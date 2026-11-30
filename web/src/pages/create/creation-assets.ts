@@ -46,6 +46,14 @@ export function creationFileAccepted(mode: CreationMode, file: Pick<File, "type"
     return file.type.startsWith("video/") || file.type.startsWith("audio/") || file.type.startsWith("text/") || textDocumentExtensions.some((extension) => name.endsWith(extension));
 }
 
+/** 按当前创作模式拆分拖入的文件：可上传的进入参考内容，其余交给调用方提示。 */
+export function splitCreationDroppedFiles<T extends Pick<File, "type" | "name">>(mode: CreationMode, files: readonly T[]) {
+    const accepted: T[] = [];
+    const rejected: T[] = [];
+    for (const file of files) (creationFileAccepted(mode, file) ? accepted : rejected).push(file);
+    return { accepted, rejected };
+}
+
 export function creationAttachmentKind(attachment: Pick<CreationAttachment, "type">): CreationAttachmentKind {
     if (attachment.type.startsWith("video/")) return "video";
     if (attachment.type.startsWith("audio/")) return "audio";
