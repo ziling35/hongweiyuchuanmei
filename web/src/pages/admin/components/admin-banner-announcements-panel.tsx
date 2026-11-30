@@ -21,6 +21,7 @@ import { bannerAnnouncementBarStyle } from "@/components/layout/banner-announcem
 import { BANNER_TITLE_MAX_CHARS, bannerTitleCharCount, bannerTitlePlainText, normalizeBannerTitleHex, normalizeBannerTitleRuns, type BannerTitleRun } from "@/lib/announcements/banner-title";
 import { AdminDataTable } from "./admin-ui";
 import { BannerBackgroundEditor } from "./banner-background-editor";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
 import { BannerNoticeTypeSelector } from "./banner-notice-type-selector";
 import { BannerNoticePreview, BannerTitleEditor } from "./banner-title-editor";
 import { Select } from "@/components/ui/base/select";
@@ -223,20 +224,12 @@ export default function AdminBannerAnnouncementsPanel({ createOpen, onCreateOpen
     };
 
     const columns: ColumnsType<BannerAnnouncement> = [
+        { title: "创建时间", dataIndex: "createdAt", key: "createdAt", width: 125, render: (date: string) => <AdminRecordTime value={date} /> },
         {
             title: "通知标题",
             dataIndex: "title",
             key: "title",
-            render: (text: string, record) => (
-                <div className="flex flex-col gap-0.5">
-                    <span className="font-medium text-foreground">{text}</span>
-                    {record.link ? (
-                        <span className="font-mono text-[var(--fs-label)] text-foreground/45" title={record.link}>
-                            {record.link.length > 44 ? `${record.link.slice(0, 44)}…` : record.link}
-                        </span>
-                    ) : null}
-                </div>
-            ),
+            render: (text: string, record) => <AdminRecordCell primary={text} secondary={record.link} />,
         },
         {
             title: "底色",
@@ -254,7 +247,7 @@ export default function AdminBannerAnnouncementsPanel({ createOpen, onCreateOpen
             dataIndex: "status",
             key: "status",
             width: 110,
-            render: (value: string, record) => <Switch size="small" checked={value === "active"} onChange={(checked) => void handleToggleStatus(record, checked)} />,
+            render: (value: string, record) => <Switch size="small" aria-label={`启用通知 ${record.title}`} checkedChildren="启用" unCheckedChildren="停用" checked={value === "active"} onChange={(checked) => void handleToggleStatus(record, checked)} />,
         },
         {
             title: "有效期",
@@ -262,23 +255,12 @@ export default function AdminBannerAnnouncementsPanel({ createOpen, onCreateOpen
             width: 280,
             render: (_, record) => {
                 if (!record.startsAt && !record.endsAt) {
-                    return <span className="text-foreground/45">长期有效</span>;
+                    return <AdminFieldTag>长期有效</AdminFieldTag>;
                 }
                 const startStr = record.startsAt ? dayjs(record.startsAt).format("YYYY-MM-DD HH:mm") : "不限";
                 const endStr = record.endsAt ? dayjs(record.endsAt).format("YYYY-MM-DD HH:mm") : "不限";
-                return (
-                    <span className="text-xs text-foreground/75 font-mono">
-                        {startStr} 至 {endStr}
-                    </span>
-                );
+                return <AdminRecordCell primary={`起 ${startStr}`} secondary={`止 ${endStr}`} />;
             },
-        },
-        {
-            title: "创建时间",
-            dataIndex: "createdAt",
-            key: "createdAt",
-            width: 160,
-            render: (date: string) => <span className="text-xs text-foreground/60 font-mono">{dayjs(date).format("YYYY-MM-DD HH:mm")}</span>,
         },
         {
             title: "操作",
@@ -349,6 +331,8 @@ export default function AdminBannerAnnouncementsPanel({ createOpen, onCreateOpen
                     loading,
                     columns,
                     dataSource: banners,
+                    tableLayout: "fixed",
+                    scroll: { x: 960 },
                     pagination: {
                         current: page,
                         pageSize,

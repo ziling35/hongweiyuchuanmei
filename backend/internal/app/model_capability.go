@@ -156,6 +156,7 @@ type VideoCapabilityConfig struct {
 	providerID        string
 	providerModel     string
 	referenceContract *protocolcontract.VideoReferenceContract
+	attachmentsOnly   bool
 	References        VideoReferenceConfig                       `json:"references"`
 	Duration          VideoDurationConfig                        `json:"duration"`
 	DurationSupported *bool                                      `json:"durationSupported,omitempty"`
@@ -264,7 +265,7 @@ func normalizedChannelModelCapability(channelModel *model.ChannelModel, registri
 	}
 	var registry *protocolcontract.Registry
 	if len(registries) > 0 && registries[0] != nil {
-		release, err := selectModelRelease(registries[0], string(channelModel.Protocol), channelModel.ProtocolRelease, false)
+		release, err := selectModelRelease(registries[0], string(channelModel.Protocol), channelModel.ProtocolRelease)
 		if err != nil {
 			return nil, err
 		}
@@ -394,7 +395,7 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 	}
 	resolvedVideo := *video
 	if resolvedVideo.References.MaxTotalVideoDuration == nil || resolvedVideo.References.MaxTotalAudioDuration == nil {
-		if preset := officialVideoPreset(strings.TrimSpace(protocol), modelName); preset != nil {
+		if preset := officialVideoPreset(strings.TrimSpace(protocol), modelName); preset != nil && strings.TrimSpace(protocol) != "manchuang-seedance" {
 			if resolvedVideo.References.MaxTotalVideoDuration == nil {
 				resolvedVideo.References.MaxTotalVideoDuration = preset.References.MaxTotalVideoDuration
 			}
@@ -404,11 +405,13 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 		}
 	}
 	resolvedVideo.ModeLimits = nil
+	resolvedVideo.attachmentsOnly = false
 	resolvedVideo.providerID, resolvedVideo.providerModel = protocol, modelName
 	if registry != nil {
 		if adapter, ok := registry.Resolve(protocol); ok {
 			metadata := adapter.Metadata()
 			resolvedVideo.referenceContract = metadata.VideoReferences
+			resolvedVideo.attachmentsOnly = metadata.VideoReferences == nil
 			resolvedVideo.ModeLimits = metadata.VideoModes[modelName]
 			if err := validateDeclaredVideoProfile(&resolvedVideo, metadata, modelName); err != nil {
 				return nil, err
@@ -647,15 +650,6 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 		addInputConstraint(spec.Inputs, "image", video.References.MinImages, video.References.MaxImages)
 		addInputConstraint(spec.Inputs, "video", 0, video.References.MaxVideos)
 		addInputConstraint(spec.Inputs, "audio", 0, video.References.MaxAudios)
-		if video.Duration.Selection == "enum" {
-			values := make([]any, 0, len(video.Duration.Values))
-			for _, value := range video.Duration.Values {
-				values = append(values, value)
-			}
-			spec.Options["videoSeconds"] = OptionConstraint{Values: values}
-		} else {
-			spec.Options["videoSeconds"] = numericRange(float64(video.Duration.Min), float64(video.Duration.Max), float64(video.Duration.Step))
-		}
 		if len(video.Ratios) > 0 {
 			spec.Options["size"] = anyValues(video.Ratios)
 		}
@@ -667,6 +661,16 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 			spec.Options["videoSeconds"] = numericRange(1, float64(videoProcessingMaxSourceSeconds(video)), 1)
 			if video.DefaultOperation != VideoProcessingOperationDepth {
 				spec.Options["fpsBand"] = anyValues(videoProcessingFPSBands)
+			}
+		} else if videoDurationSupported(video) {
+			if video.Duration.Selection == "enum" {
+				values := make([]any, 0, len(video.Duration.Values))
+				for _, value := range video.Duration.Values {
+					values = append(values, value)
+				}
+				spec.Options["videoSeconds"] = OptionConstraint{Values: values}
+			} else {
+				spec.Options["videoSeconds"] = numericRange(float64(video.Duration.Min), float64(video.Duration.Max), float64(video.Duration.Step))
 			}
 		}
 		if video.GenerateAudio.Supported {

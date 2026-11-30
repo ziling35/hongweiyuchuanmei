@@ -13,9 +13,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// 上游 v111（redeem_batch_limits_and_capability_pools）在本仓库顺延为 v115：
-// 本地库已应用到 v114，且 v111 已被 showcase_works 占用，见迁移列表末尾的说明。
-const CurrentSchemaVersion int64 = 115
+// 上游 v111（redeem_batch_limits_and_capability_pools）与本仓库的 v111（showcase_works）撞号，
+// 本仓库把上游 v111 顺延为 v115，上游 v112–v119 顺延为 v116–v123，见迁移列表末尾的说明。
+const CurrentSchemaVersion int64 = 123
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -430,8 +430,56 @@ var schemaMigrations = []migration{
 	}},
 	// 上游的 v111（redeem_batch_limits_and_capability_pools）与本仓库的 v111（showcase_works）撞号，
 	// 且本地库已应用到 v114。直接采用上游编号会与已应用迁移冲突并破坏 checksum，
-	// 因此内容与上游保持一致、版本号顺延为 v115。后续上游 v112+ 迁移同样需要顺延编号。
+	// 因此内容与上游保持一致、版本号顺延为 v115。
 	{version: 115, name: "redeem_batch_limits_and_capability_pools", checksum: "sha256:redeem-batch-limits-and-capability-pools-v115-20261125", apply: migrateRedeemBatchLimitsAndCapabilityPools},
+	// 上游 v112–v119 同理顺延为 v116–v123（内容不变，checksum 里标注本仓库实际版本号以便对照上游提交）。
+	{version: 116, name: "drama_cast_category", checksum: "sha256:drama-cast-category-v116", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&model.DramaCast{}) || tx.Migrator().HasColumn(&model.DramaCast{}, "Category") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.DramaCast{}, "Category")
+	}},
+	{version: 117, name: "drama_episode_rewrite_review", checksum: "sha256:drama-episode-rewrite-review-v117", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasColumn(&model.DramaEpisode{}, "RewriteReviewRequired") {
+			if err := tx.Migrator().AddColumn(&model.DramaEpisode{}, "RewriteReviewRequired"); err != nil {
+				return err
+			}
+		}
+		if !tx.Migrator().HasColumn(&model.DramaJob{}, "RunWhilePaused") {
+			return tx.Migrator().AddColumn(&model.DramaJob{}, "RunWhilePaused")
+		}
+		return nil
+	}},
+	{version: 118, name: "api_log_protocol_snapshot", checksum: "sha256:api-log-protocol-snapshot-v118", apply: migrateAPILogProtocol},
+	{version: 119, name: "drama_episode_novel_dialogue_mode", checksum: "sha256:drama-episode-novel-dialogue-mode-v119", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.DramaEpisode{}, "NovelDialogueMode") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.DramaEpisode{}, "NovelDialogueMode")
+	}},
+	{version: 120, name: "drama_episode_source_windows", checksum: "sha256:drama-episode-source-windows-v120", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.DramaEpisode{}, "SourceWindowsJSON") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.DramaEpisode{}, "SourceWindowsJSON")
+	}},
+	{version: 121, name: "drama_settings_presets", checksum: "sha256:drama-settings-presets-v121", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.DramaSettingsPreset{})
+	}},
+	{version: 122, name: "drama_video_edit_points", checksum: "sha256:drama-video-edit-points-v122", apply: func(tx *gorm.DB) error {
+		for _, column := range []struct {
+			entity any
+			field  string
+		}{{&model.DramaSegment{}, "PromptContentDurationMs"}, {&model.DramaSegment{}, "VideoContentDurationMs"}, {&model.DramaTake{}, "ContentDurationMs"}} {
+			if !tx.Migrator().HasColumn(column.entity, column.field) {
+				if err := tx.Migrator().AddColumn(column.entity, column.field); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}},
+	{version: 123, name: "creative_mcp_market_templates", checksum: "sha256:creative-mcp-market-templates-v123", apply: seedCreativeMCPMarketTemplates},
 }
 
 func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {
@@ -462,6 +510,17 @@ func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {
 	}
 	if !tx.Migrator().HasIndex(&model.RedeemCode{}, "idx_redeem_codes_batch_status_user") {
 		return tx.Migrator().CreateIndex(&model.RedeemCode{}, "idx_redeem_codes_batch_status_user")
+	}
+	return nil
+}
+
+func migrateAPILogProtocol(tx *gorm.DB) error {
+	for _, column := range []string{"ProtocolPluginID", "ProtocolPluginName", "ProtocolPluginVersion", "ProtocolProviderID"} {
+		if !tx.Migrator().HasColumn(&model.ApiCallLog{}, column) {
+			if err := tx.Migrator().AddColumn(&model.ApiCallLog{}, column); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
