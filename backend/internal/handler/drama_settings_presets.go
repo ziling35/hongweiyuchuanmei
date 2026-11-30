@@ -17,7 +17,10 @@ var dramaPresetRequestSchema = sync.OnceValues(func() (*jsonschema.Resolved, err
 		return nil, err
 	}
 	settings := request.Properties["settings"]
-	settings.Required = slices.DeleteFunc(settings.Required, func(key string) bool { return key == "novelDialogueMode" || key == "videoContinuity" })
+	// 这三项服务端都有确定的默认值：逐段确认关闭、尾帧续接、逐字引用对白，旧客户端和方案文件不会发送。
+	settings.Required = slices.DeleteFunc(settings.Required, func(key string) bool {
+		return key == "novelDialogueMode" || key == "videoContinuity" || key == "segmentConfirm"
+	})
 	assets := settings.Properties["assets"]
 	assets.Required = slices.DeleteFunc(assets.Required, func(key string) bool { return key == "propPrompt" })
 	settings.Properties["models"].Required = []string{"text", "image", "video"}

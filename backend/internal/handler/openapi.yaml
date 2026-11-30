@@ -5781,6 +5781,7 @@ components:
             textThinking: { type: object, description: 各文字步骤的思考意图 }
             soundMode: { type: string, enum: [on_set, as_written, silent, ""] }
             worldNotes: { type: string, maxLength: 1500 }
+            segmentConfirm: { type: boolean, description: 进入视频阶段后只提交逐段点过生成的段 }
             bibleSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
             planSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
             scriptSkill: { $ref: "#/components/schemas/DramaPresetSkill" }
