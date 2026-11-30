@@ -55,6 +55,7 @@ var videoReferenceReaders = map[string]videoReferenceReader{
 	"multipart-references":        multipartReferences,
 	"media-tokens":                explicitTokenReferences,
 	"indexed-images":              indexedReferences,
+	"references":                  referenceObjectList,
 }
 
 func (rule VideoReferenceContract) valid() bool {
@@ -326,6 +327,42 @@ func indexedReferences(body map[string]any, _ []RequestFilePart) (videoWirePromp
 			return wire, fmt.Errorf("视频工作流的参考图片槽位 %s 缺失或无效", field)
 		}
 		wire.slots[index].value = value
+	}
+	return wire, nil
+}
+
+// referenceObjectList 读取 OpenAI 兼容视频入口的 JSON 素材形状：多素材在顶层
+// references[].{type,role,url}，单图在顶层 input_reference.{image_url,file_id}。
+// 两处只统计图片，视频/音频不占参考图编号。
+func referenceObjectList(body map[string]any, _ []RequestFilePart) (videoWirePrompt, error) {
+	wire := videoWirePrompt{body: body, key: "prompt"}
+	raw, exists := body["references"]
+	if !exists || raw == nil {
+		reference, ok := body["input_reference"].(map[string]any)
+		if !ok {
+			return wire, nil
+		}
+		value, _ := reference["image_url"].(string)
+		if value == "" {
+			value, _ = reference["file_id"].(string)
+		}
+		wire.slots = append(wire.slots, videoImageSlot{value: value})
+		return wire, nil
+	}
+	items, ok := raw.([]any)
+	if !ok {
+		return wire, errors.New("视频协议的 references 不是参考素材数组")
+	}
+	for _, rawItem := range items {
+		item, _ := rawItem.(map[string]any)
+		if manifestString(item["type"]) != "image" {
+			continue
+		}
+		value, _ := item["url"].(string)
+		if value == "" {
+			value, _ = item["file_id"].(string)
+		}
+		wire.slots = append(wire.slots, videoImageSlot{value: value})
 	}
 	return wire, nil
 }

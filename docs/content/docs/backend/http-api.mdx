@@ -1350,6 +1350,7 @@ JSON 文件由制作设置页读写。导入后生成属于接收方的新 ID �
 - AutoDL 的 `minimax_h3_zm_u30`、`minimax_h3_zm_u24` 和 `minimax_h3_zm_u08` 支持 9 个图片槽位，`minimax_h3_z0902` 和 `minimax_h3_z0903` 支持 6 个。实际请求的 `ref_image_0` 对应提示词里的 `@图片1`，独立音频字段不占图片编号。其他工作流可继续通过原有方式调用，含逻辑参考图的短剧须先声明该工作流的编号规则。
 - `newapi` 的标准图生视频使用单个 multipart `input_reference` 文件。支持兼容扩展的网关在渠道模型开启 `reference_to_video` 后，多张图片按顺序写入 `input_reference[]`，单张仍写入 `input_reference`。渠道只接受标准单图时，应使用图生视频模式。真实上游是否接受数组以该网关为准。
 - WAN 拼车协议按上传 ID 核对 `media[].token`。MINI1 和 MaxForAI 分别使用 `@ImageN` 和 `@imageN`。KM、Rolldek、Lxmone WAN 混合首尾帧时须使用纯参考图模式才能核对编号。
+- 源点动力 Seedance 2.5 的 OpenAI 兼容入口支持 `layout: references`：多素材在顶层 `references[]`，只统计 `type=image` 的项占号（`first_frame` / `last_frame` / `reference_image` 都占号，参考视频与参考音频不占号）；单图回退读顶层 `input_reference.image_url`（或 `file_id`），记为参考图1。插件只有在声明 `videoReferences` 的版本里才启用编号；未声明的版本（如 `tack2ai-seedance-2-5-1130` 1.0.2）仍按普通图片附件处理，正文须用角色、造型、场景名称。
 
 剧情段视频按作品画幅出片，画面参数只按所选视频模型的能力合同换算，与任务准入同一份配置：
 
