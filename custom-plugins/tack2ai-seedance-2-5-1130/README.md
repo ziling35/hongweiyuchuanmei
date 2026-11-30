@@ -35,13 +35,23 @@
 
 ## 参考图编号
 
-**支持「参考图N」。** 插件声明 `videoReferences: {layout: "references", token: "参考图{n}"}`：宿主按实际发出的图片槽位核对编号 —— 多素材走顶层 `references[]` 时只统计 `type=image` 的项（参考视频/音频不占号），单图走 `input_reference.image_url` 时记为参考图1。
+**支持「参考图N」。** 插件声明 `videoReferences: {layout: "references", token: "参考图{n}", dramaTailFrame: "reference-image"}`：宿主按实际发出的图片槽位核对编号 —— 多素材走顶层 `references[]` 时只统计 `type=image` 的项（参考视频/音频不占号），单图走 `input_reference.image_url` 时记为参考图1。
 
 - 短剧正文沿用逻辑编号「参考图1」…，预演、准入与真实发送共用同一份绑定；缺图、编号越界或本次不发送的资产都会被拒绝，不会按猜测的顺序发送。
 - `token` 与逻辑编号同形（`参考图{n}`），正文不会发生字面改写；换成 `@图片{n}` 之类的命名约定时才需要改写。
-- 首尾帧 + 参考图混用时，`first_frame` / `last_frame` 也按 `references[]` 里的顺序占号。
 - 该编号合同要求宿主带有 `references` layout 读取器（读顶层 `references[]` 的 `type=image`，并回退单图 `input_reference.image_url` / `file_id`）。导入到没有这个读取器的旧后端会被拒绝（`插件包校验失败…若使用 videoReferences，请确认当前影策后端支持该参考图布局`），不会静默把参考图丢掉。
 - 旧后端只能先用 1.0.2：那个版本不声明 `videoReferences`，宿主按「普通图片附件」处理（预演加资产名清单表头，正文写「王建国」「李秀兰」「家中卫生间」这类名称，出现「参考图N」会被拒绝）。后端升级后导入本版本即可原地恢复编号，渠道配置不用改。
+
+## 短剧续接
+
+上游把「首帧/尾帧」和「参考图」当两种互斥模式，混在一个请求里会被拒（`图生视频需要一张参考图片，请只上传一张参考图`）。所以插件声明 `dramaTailFrame: "reference-image"`：短剧续接时，**上一段的尾帧按普通参考图（`role=reference_image`）下发**，和角色、造型、场景参考图并列在同一个 `references[]` 里，全程不使用 `first_frame`。
+
+| 本段素材 | 宿主选择的操作 | 实际请求 |
+| --- | --- | --- |
+| 只有上一段尾帧（渠道「最多图片引用」≤1） | `image_to_video` | 单图 `input_reference.image_url` |
+| 尾帧 + 至少一张可用角色/场景参考（「最多图片引用」≥2） | `reference_to_video` | `references[]`：尾帧 `reference_image` + 各参考图，编号依次为 参考图1、参考图2… |
+
+正文里上一段尾帧写作「参考图0」，发送前按实际槽位改写成 `参考图{n}` 的第一个（通常是 `参考图1`）；角色/场景继续用它们自己的编号。这样既保住短剧的“接着上一段”连续性，又不会触发上游的首尾帧与参考图混用限制。
 
 ## 边界
 

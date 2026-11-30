@@ -254,11 +254,15 @@ func TestTack2AISeedance1130ResultEndpoint(t *testing.T) {
 
 // 1.0.3 起声明编号合同：宿主按 references layout 核对槽位，图片按顺序占号，
 // 参考视频不占号；单图走 input_reference 时记为参考图1。
+// 1.0.4 起短剧尾帧按参考图下发（dramaTailFrame: reference-image），不再与 first_frame 混用。
 func TestTack2AISeedance1130ReferenceNumbering(t *testing.T) {
 	adapter := tack2aiSeedance1130Adapter(t)
 	rule := adapter.Metadata().VideoReferences
-	if rule == nil || rule.Layout != "references" || rule.Token != "参考图{n}" {
+	if rule == nil || rule.Layout != "references" || rule.Token != "参考图{n}" || rule.DramaTailFrame != DramaTailFrameReference {
 		t.Fatalf("video references = %#v", rule)
+	}
+	if mode := rule.DramaTailFrameMode("doubao-seedance-2-5-260628"); mode != DramaTailFrameReference {
+		t.Fatalf("drama tail frame mode = %q", mode)
 	}
 	request := GenerationRequest{
 		Capability: CapabilityVideo,

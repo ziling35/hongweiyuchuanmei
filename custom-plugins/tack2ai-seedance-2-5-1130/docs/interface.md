@@ -9,7 +9,7 @@
 - 创建：`POST /videos`（`application/json`）。
 - 查询：`GET /videos/{{taskId}}`。
 - 下载：`GET /videos/{{taskId}}/content`（`Accept: video/mp4`；上游可能 `302` 到临时签名链接，跟随跨站跳转时不转发 `Authorization`）。
-- 关键声明：`requiresPublicMediaUrls: true`、`detachedPolling: true`、`resultKind: video`、`resultEphemeral: true`、`videoReferences: {layout: "references", token: "参考图{n}"}`（见「参考图编号」）；**不声明** `idempotentCreate`、**不声明** `cancel`。
+- 关键声明：`requiresPublicMediaUrls: true`、`detachedPolling: true`、`resultKind: video`、`resultEphemeral: true`、`videoReferences: {layout: "references", token: "参考图{n}", dramaTailFrame: "reference-image"}`（见「参考图编号」「短剧续接」）；**不声明** `idempotentCreate`、**不声明** `cancel`。
 
 上游是 `doubao-seedance-2-5-260628` 的 **OpenAI 兼容协议**入口（不带 `X-TD-Contract`）。它与 `tack2ai-seedance-25`（`td.video.v1`，`POST /v1/videos` + `GET /v1/tasks/{id}`）是两条独立入口：路径、鉴权头和请求体都不同，互不替代。
 
@@ -90,7 +90,7 @@
 短剧的「参考图N」编号靠 `videoReferences` 合同：`layout` 决定宿主从请求体哪个字段按顺序读图片槽位，`token` 决定每个槽位在提示词里的写法。本插件声明：
 
 ```json
-"videoReferences": { "layout": "references", "token": "参考图{n}" }
+"videoReferences": { "layout": "references", "token": "参考图{n}", "dramaTailFrame": "reference-image" }
 ```
 
 - `layout: references` 读顶层 `references[]`，只统计 `type=image` 的项（`first_frame` / `last_frame` / `reference_image` 都占号，参考视频与参考音频不占号）；没有 `references` 时回退读顶层 `input_reference.image_url`（或 `file_id`），记为参考图1。
@@ -98,7 +98,19 @@
 - `token` 与逻辑编号同形，正文不发生字面改写；要换成 `@图片{n}` 这类写法时只改 `token`（同源的火山方舟 Seedance 系列插件用 `参考图{n}`）。
 - 该合同要求宿主端存在 `references` layout 读取器；装到没有这个读取器的旧后端，会在导入阶段被拒绝（`插件包校验失败…若使用 videoReferences，请确认当前影策后端支持该参考图布局`），不会静默丢参考图。
 - 上游文档给出的是 `references[]` 字段形状，没有说明正文引用参考图的确切写法（`参考图1` 还是别的）。真机联调若发现模型不认该写法，只改 `token`，不用改宿主。
-- 版本注记：1.0.2 是不声明该合同的回退版（旧后端可装，正文须写资产名称）；1.0.3 起恢复编号能力，插件 ID 不变，后端升级后原地导入即可。
+- 版本注记：1.0.2 是不声明该合同的回退版（旧后端可装，正文须写资产名称）；1.0.3 起恢复编号能力；1.0.4 起短剧尾帧按参考图下发（见下节），插件 ID 不变，后端升级后原地导入即可。
+- 首尾帧 + 参考图的组合不再出现：`dramaTailFrame: reference-image` 让宿主的短剧续接统一走参考图模式（见「短剧续接」）。
+
+## 短剧续接
+
+上游把「首帧/尾帧」与「参考图」视为互斥模式，混发会被拒（`图生视频需要一张参考图片，请只上传一张参考图`）。插件用 `dramaTailFrame: "reference-image"` 声明：短剧续接时上一段尾帧按 `role=reference_image` 下发，和角色、造型、场景参考图并列在同一个 `references[]` 里，全程不带 `first_frame`。
+
+| 本段素材 | 宿主 operation | 请求形态 |
+| --- | --- | --- |
+| 只有上一段尾帧（渠道「最多图片引用」≤1） | `image_to_video` | 单图 `input_reference.image_url` |
+| 尾帧 + ≥1 张可用角色/场景参考（「最多图片引用」≥2） | `reference_to_video` | `references[]`：尾帧 `reference_image` 在前，其后是各参考图 |
+
+编号：宿主给尾帧使用逻辑标签「参考图0」，发送前按实际槽位改写成 `参考图{n}` 的第一个（通常是 `参考图1`）；角色/场景沿用各自编号，正文不需要手改。若渠道模型只支持单图，把「最多图片引用」设为 1，短剧会自动退回只带尾帧的单图续接，不会把注定 400 的请求发出去。
 
 ## 状态词表
 
@@ -193,7 +205,7 @@ curl -sS 'https://ai.tack2ai.cn/v1/videos/TASK_ID/content' -H "Authorization: Be
   "apiVersion": "yingce.plugin/v2",
   "id": "tack2ai-seedance-2-5-1130",
   "name": "源点动力 Seedance 2.5 视频（OpenAI 兼容）",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "author": "影策",
   "description": "源点动力（ai.tack2ai.cn）doubao-seedance-2-5-260628 的 OpenAI 兼容视频协议插件：POST /v1/videos 提交、GET /v1/videos/{id} 轮询、GET /v1/videos/{id}/content 下载成片。单张参考图走 input_reference，多素材走 references[]（type/role/url），请求不携带 X-TD-Contract 头。",
   "permissions": [
@@ -235,7 +247,8 @@ curl -sS 'https://ai.tack2ai.cn/v1/videos/TASK_ID/content' -H "Authorization: Be
         },
         "videoReferences": {
           "layout": "references",
-          "token": "参考图{n}"
+          "token": "参考图{n}",
+          "dramaTailFrame": "reference-image"
         },
         "parameters": [
           {
