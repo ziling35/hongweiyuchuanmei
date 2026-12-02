@@ -227,3 +227,37 @@ func TestXingranReferenceRoleAndParameterOverrides(t *testing.T) {
 		t.Fatalf("model_options must not carry watermark: %#v", options)
 	}
 }
+
+// 短剧提示词用「参考图1（男主）」这类编号，宿主必须能把编号对应到实际发送的
+// references[]。星燃把素材类型写在 kind 上，这里验证插件的 videoReferences 合同可用。
+func TestXingranVideoDeclaresReferenceNumbering(t *testing.T) {
+	adapter := customPackageAdapter(t, "xingran-media.yingce-plugin", "xingran-video")
+	rule := adapter.Metadata().VideoReferences
+	if rule == nil || rule.Token != "参考图{n}" || rule.Layout != "references" {
+		t.Fatalf("videoReferences = %#v", rule)
+	}
+	request := GenerationRequest{
+		Model:  "mdl_41729f6520064a7aab9b938223bc2041",
+		Prompt: "参考图1牵着参考图2走过货架",
+		Images: []MediaReference{
+			{ID: "cast:a", Kind: "image", Role: "reference", URL: "https://media.example.org/a.png"},
+			{ID: "cast:b", Kind: "image", Role: "reference", Order: 1, URL: "https://media.example.org/b.png"},
+		},
+		Extra: map[string]any{"idempotencyKey": "xingran-video-4"},
+	}
+	spec, err := adapter.BuildCreate(t.Context(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, err := rule.Bind(request, &spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bound.Tokens["cast:a"] != "参考图1" || bound.Tokens["cast:b"] != "参考图2" {
+		t.Fatalf("tokens = %#v", bound.Tokens)
+	}
+	bound.Set("改写后的正文")
+	if body := spec.Body.(map[string]any); body["prompt"] != "改写后的正文" {
+		t.Fatalf("prompt not rewritten: %#v", body["prompt"])
+	}
+}

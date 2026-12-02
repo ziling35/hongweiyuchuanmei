@@ -111,7 +111,9 @@ func (plan dramaReferencePlan) compile(request protocol.GenerationRequest, spec 
 	for _, binding := range plan.required {
 		token := prompt.Tokens[binding.MediaID]
 		if token == "" {
-			return fmt.Errorf("%s 未包含在视频模型实际发送的参考图片中，请调整参考图或更换视频协议", binding.Label)
+			// 槽位数量是判断依据：0 表示读取器没认出本协议的素材形状（常见于后端版本旧于插件），
+			// 大于 0 才是这一张图确实没有随请求发出。
+			return fmt.Errorf("%s 未包含在视频模型实际发送的参考图片中（协议识别到 %d 张参考图槽位），请调整参考图或更换视频协议", binding.Label, len(prompt.Tokens))
 		}
 		replacements[binding.Label] = token
 	}

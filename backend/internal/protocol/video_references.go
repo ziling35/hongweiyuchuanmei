@@ -334,6 +334,8 @@ func indexedReferences(body map[string]any, _ []RequestFilePart) (videoWirePromp
 // referenceObjectList 读取 OpenAI 兼容视频入口的 JSON 素材形状：多素材在顶层
 // references[].{type,role,url}，单图在顶层 input_reference.{image_url,file_id}。
 // 两处只统计图片，视频/音频不占参考图编号。
+// 部分网关（如星燃）把素材类型写在 kind 上，type 缺失时按 kind 判断，避免这类协议
+// 因为读不到槽位而拒绝带参考图编号的提示词。
 func referenceObjectList(body map[string]any, _ []RequestFilePart) (videoWirePrompt, error) {
 	wire := videoWirePrompt{body: body, key: "prompt"}
 	raw, exists := body["references"]
@@ -355,7 +357,11 @@ func referenceObjectList(body map[string]any, _ []RequestFilePart) (videoWirePro
 	}
 	for _, rawItem := range items {
 		item, _ := rawItem.(map[string]any)
-		if manifestString(item["type"]) != "image" {
+		kind := manifestString(item["type"])
+		if kind == "" {
+			kind = manifestString(item["kind"])
+		}
+		if kind != "image" {
 			continue
 		}
 		value, _ := item["url"].(string)

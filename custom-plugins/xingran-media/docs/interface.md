@@ -1,4 +1,4 @@
-# undefined 接口字段
+# 星燃 AI 图片 接口字段
 
 ## 协议身份
 
@@ -79,11 +79,11 @@
 
 ## 兼容边界
 
-该包只代表上述线协议 profile；同一品牌的其他 endpoint、云区域或网关包装必须使用独立插件，不能根据模型名猜测。
+线协议固定为星燃 /v1/images/generate：创建带 Idempotency-Key（宿主幂等键），用 GET /v1/tasks/{id} 查询，未扣费准备阶段可 POST /v1/tasks/{id}/cancel 取消；结果取 task.output[].content_url，这是限时签名直链，宿主必须立即下载。references[] 是星燃的素材合同：每项只能有一个来源（url / file_id / file_field），kind、role、parameter 在该模型 Schema 里通常是常量（例如 kind=image、role=reference、parameter=referenceImages），因此默认只发 role=reference，首尾帧角色需 providerOptions.xingran-image.frameRoles=true 才发送。size 传画幅比例（如 9:16），像素尺寸由模型 Schema 决定；resolution 传 1K/2K 等档位。模型编号、参数枚举与售价一律以当前 Key 的 GET /v1/models/{id}/schema 为准。
 
 ---
 
-# undefined 接口字段
+# 星燃 AI 视频 接口字段
 
 ## 协议身份
 
@@ -173,7 +173,7 @@
 
 ## 兼容边界
 
-该包只代表上述线协议 profile；同一品牌的其他 endpoint、云区域或网关包装必须使用独立插件，不能根据模型名猜测。
+线协议固定为星燃 /v1/videos/generate：创建带 Idempotency-Key（宿主幂等键），用 GET /v1/tasks/{id} 按 task.retry_after_seconds 回查，未扣费准备阶段可 POST /v1/tasks/{id}/cancel 取消；结果取 task.output[].content_url，这是限时签名直链，宿主必须立即下载。model_options 在星燃是 additionalProperties:false，只放 duration、aspectRatio、resolution、generateAudio 这类该模型 Schema 声明的字段；未声明的开关（例如 watermark）必须通过 providerOptions.xingran-video.model_options 显式透传，插件不再自动下发。references[] 每项只能有一个来源，kind、role、parameter 依模型 Schema 取常量；插件默认只发 role=reference，并按类用 imageParameter / videoParameter / audioParameter 覆盖 parameter（全局 fallback 是 parameter），首尾帧角色需 frameRoles=true 才发送。videoReferences 声明 layout=references、token=参考图{n}、dramaTailFrame=reference-image：宿主据此把提示词里的「参考图N」对应到实际发送的 references[] 顺序（只统计 kind=image 的项，参考音频不占号），短剧续接时把上一段尾帧作为一张参考图下发。
 
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
@@ -185,7 +185,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "xingran-media",
   "name": "星燃 AI 图片 / 视频",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "星燃 AI / 影策",
   "description": "星燃 AI（Xingran）图片与视频异步生成协议插件，一个 API Key 覆盖 /v1/images/generate 与 /v1/videos/generate，共用 /v1/tasks/{id} 查询。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -561,6 +561,11 @@
         "baseUrl": "https://118.178.188.163",
         "requiresPublicMediaUrls": true,
         "idempotentCreate": true,
+        "videoReferences": {
+          "layout": "references",
+          "token": "参考图{n}",
+          "dramaTailFrame": "reference-image"
+        },
         "auth": {
           "type": "bearer",
           "field": "apiKey"

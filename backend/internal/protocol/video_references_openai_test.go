@@ -63,3 +63,34 @@ func TestReferenceObjectListLayout(t *testing.T) {
 		t.Fatal("malformed references must fail")
 	}
 }
+
+// 星燃等网关把素材类型写在 kind 上（没有 type 字段），参考图仍要能占号，音频不占号。
+func TestReferenceObjectListLayoutAcceptsKindField(t *testing.T) {
+	rule := VideoReferenceContract{Layout: "references", Token: "参考图{n}"}
+	request := GenerationRequest{
+		Prompt: "参考图1看向参考图2",
+		Images: []MediaReference{
+			{ID: "cast:a", URL: "https://cdn.example.com/a.jpg"},
+			{ID: "cast:b", URL: "https://cdn.example.com/b.jpg"},
+		},
+		Audios: []MediaReference{{ID: "audio:c", URL: "https://cdn.example.com/c.mp3", Kind: "audio"}},
+	}
+	body := map[string]any{
+		"prompt": "参考图1看向参考图2",
+		"references": []any{
+			map[string]any{"kind": "image", "role": "reference", "parameter": "referenceImages", "url": "https://cdn.example.com/a.jpg"},
+			map[string]any{"kind": "audio", "role": "reference", "parameter": "referenceAudios", "url": "https://cdn.example.com/c.mp3"},
+			map[string]any{"kind": "image", "role": "reference", "parameter": "referenceImages", "url": "https://cdn.example.com/b.jpg"},
+		},
+	}
+	bound, err := rule.Bind(request, &RequestSpec{Body: body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bound.Tokens["cast:a"] != "参考图1" || bound.Tokens["cast:b"] != "参考图2" {
+		t.Fatalf("kind-based tokens = %#v", bound.Tokens)
+	}
+	if token, ok := bound.Tokens["audio:c"]; ok {
+		t.Fatalf("reference audio must not take a number: %q", token)
+	}
+}
