@@ -5,6 +5,23 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 
 # 待测试
 
+## 流式响应的末帧不再因为缺空行被丢弃
+
+- 已实现（宿主）：`backend/internal/eventstream` 的 `Decoder` 新增 `Close`，把上游「最后一个事件之后不发空行就直接关闭连接」的残留帧补派发一次；`streamingAgentParser.flush`、`providerResponsePayloads`、`parseMCPSSE` 三处调用点已接入。此前这类流即使模型已经生成完毕，也会被判成「上游流式响应提前中断：未收到结束标记」。
+- 本地验证：`go test ./internal/eventstream`、`go test ./internal/app -run 'TestProviderSSEFraming|TestClaudeStream|TestStreamingAgentParser'`、`go test ./internal/auth -run TestLibTVMCPEventFraming` 通过。
+- [ ] 待真机验收：用截图里失败过的渠道（`claude` + 约 6000 字提示词）复跑一次，确认不再出现「上游流式响应提前中断」且任务能完成；若仍失败，到后台 API 调用日志看该次请求的响应原文末尾是否带 `event: message_stop`，用来区分「平台漏帧」与「中转站主动截断」。
+- [ ] 未覆盖：`go test ./internal/app` 和 `go test ./internal/auth` 的全量用例在本机 `CGO_ENABLED=0` 且无 gcc 的环境下无法运行，需在有 gcc 的机器或 CI 上补跑。
+
+## 星燃 AI 图片 / 视频协议插件（`xingran-media` 1.0.1）
+
+- 已实现（自建插件）：`custom-plugins/xingran-media` 同时提供 `xingran-image`（`POST /v1/images/generate`）与 `xingran-video`（`POST /v1/videos/generate`）两个 provider，共用 `GET /v1/tasks/{id}` 查询和 `POST /v1/tasks/{id}/cancel` 取消。创建请求把宿主幂等键映射到 `Idempotency-Key` 并声明 `idempotentCreate`；两个 provider 都声明 `requiresPublicMediaUrls`，因为星燃 `references` 只接受公网 HTTPS 地址；结果统一取 `task.output[].content_url` 并标记 `resultEphemeral`（该直链默认 30 分钟到期，必须立即下载）。它不进镜像，改完用 `node custom-plugins/build.mjs xingran-media` 重新打包，在管理后台「插件 → 导入插件」上传 `custom-plugins/xingran-media.yingce-plugin` 即可，不需要重建镜像。
+- 已按真实 Schema 修正（1.0.1）：`GET /v1/models/{id}/schema`（`mdl_41729f6520064a7aab9b938223bc2041`）显示 `references.items` 只有 image / audio 两个变体，`role` 与 `parameter` 都是常量（`reference`、`referenceImages` / `referenceAudios`），且 item 为 `additionalProperties:false`；`model_options` 也是 `additionalProperties:false`。因此 `role` 默认只发 `reference`（首帧/尾帧角色需 `providerOptions.<provider>.frameRoles=true` 才发送），`parameter` 支持按类覆盖（`imageParameter` / `videoParameter` / `audioParameter`）与全局覆盖（`parameter`），并去掉自动下发 `watermark` 的行为。1.0.0 会把 `role=first_frame` / `parameter=first_frame` 直接发上游，被星燃以「参数 / references[0] 的类型、角色或来源不符合当前模型要求」拒绝。
+- 本地验证：`go test ./internal/protocol`（含 `TestXingranPackageBuildsImageAndVideoRequests`、`TestXingranPackageReadsTaskEnvelope`、`TestXingranImageResolvesRatioAndResolutionParameters`、`TestXingranReferenceRoleAndParameterOverrides`）通过；`gofmt -l internal/protocol/xingran_media_test.go` 无输出；`node custom-plugins/build.mjs xingran-media` 产出 sha256 `4136c203…2da7ca3a`。
+- [ ] 真机验收（图片）：导入包后选一个图片档位模型（文档示例 `mdl_177166b783854cb3b08ada7db6e23f3f`），提交 9:16 + 1K，确认 `references[].url` 被接受、任务从 queued 走到 completed、签名直链被宿主下载成本地资源；再确认带参考图时没有出现 `data:` 地址。
+- [ ] 真机验收（视频）：用视频档位模型提交 duration / aspectRatio / resolution / generateAudio，确认 `model_options` 字段名与档位被上游接受；带参考视频/音频时确认 `parameter`（referenceVideos / referenceAudios）与该模型 Schema 一致。
+- [ ] 待确认（模型差异）：本次只核对了 `mdl_41729f65…`（无参考视频）的 Schema。其他档位若声明了参考视频或首尾帧用途，其 `kind` / `role` / `parameter` 常量不同，需按各自 Schema 用 `providerOptions.xingran-video.*` 覆盖；`providerOptions` 目前只有图片能力有管理后台参数入口，视频侧要靠模型默认能力配置，必要时再把这套映射固化成插件默认值。
+- [ ] 未覆盖：`/v1/chat/generate` 是异步任务加独立查询键，与宿主当前「创建即完成」的文本线协议不同，本包不含文本能力；报价 `/v1/quotes`、批量 `/v1/videos/batch`、文件 `/v1/files`、视频处理（超分/去字幕）、账户额度与目录接口也未接入，需要时另建插件包。
+
 ## 源点动力 Seedance 2.5（OpenAI 兼容）视频插件与 `references` 编号布局
 
 - 已实现（宿主）：`backend/internal/protocol/video_references.go` 新增 `references` layout 读取器——读顶层 `references[]` 中 `type=image` 的项占号（`first_frame` / `last_frame` / `reference_image` 都占号，参考视频与参考音频不占号），没有 `references` 时回退 `input_reference.image_url` / `file_id`；覆盖用例 `TestReferenceObjectListLayout`（含单图回退、未知 layout 仍无效、`references` 形状错误必须报错）。
@@ -6308,3 +6325,12 @@ URL 使用归属校验后的资源访问地址，本地存储也可签发厂商�
 - [ ] 复核源点动力真实响应字段（`status` 取值集合、产物地址字段名）：若与插件兜底路径不同，补一条路径后重新 `node custom-plugins/build.mjs tack2ai-seedance-25` 并重新导入。
 - [ ] 确认模型名写法：源点动力文档给出的允许值是 `Seedance2.5 value`（含空格），渠道里按实际可调用的模型标识填写。
 - 本地验证：`node custom-plugins/build.mjs tack2ai-seedance-25` 打包通过（sha256 `54f171025020b2aa0e5bad2a946deb7c67db3d4593bacbe71de3927375355c77`）；新增 `backend/internal/protocol/tack2ai_seedance25_test.go`，`go test ./internal/protocol` 全部通过（含 mode 推导、providerOptions 覆盖、非法参数拒绝、响应映射与产物端点）；`node plugin-packages/check-version-bumps.mjs` 通过。未做真机联调（无上游 API Key），也未在浏览器里验收渠道配置页。
+
+## 待用户验证：短剧分镜 JSON 解析收紧与确定性修复（“分镜脚本解析失败：模型没有返回可解析的 JSON”）
+
+- 已实现（解析器）：`production.ExtractJSONObject` 不再用“首个 `{` 到最后一个 `}`”切片后整份校验，改为按括号配对找最外层候选、要求候选之后不再有结构化内容、未闭合文档内部的残片不作为整份文档；对三类确定性书写错误做修复：字符串值里未转义的半角引号（线上根因：`"sourceQuote": "手从琳琅满目的"美白牙膏"架上抽出一盒"`）、字符串内裸控制字符、多余尾逗号；输出里出现第二段完整 JSON 时明确报错，避免静默丢掉镜头。
+- 已实现（顶层数组）：`production.ParseScript` 在模型直接返回镜头数组（无外层对象）时按同一份镜头表解析。
+- 已实现（可诊断报错）：解析失败文案分成“第 N 字节起的 JSON 不合法，第 M 字节附近为 …”“结构没有完整闭合（常见于输出被上限截断，或字符串内含裸换行）”“输出里出现了 N 段完整 JSON”，直接写进 `drama_episodes.error` 与队列详情。
+- 本地验证：`cd backend && go test ./internal/production` 通过（新增 `json_extract_test.go` 13 个用例：围栏位置、前后说明、字符串内括号与花括号、未转义引号修复、尾逗号、裸换行、截断、非法位置、顶层数组、多段 JSON 拒绝、不可修复输入仍报错）；`go build ./...`、`go vet ./internal/production` 通过。`go test ./internal/app -run Drama` 在本机跑不起来（`CGO_ENABLED=0` 且无 C 工具链，sqlite 走桩报错），需 Docker/CI 补齐。
+- [ ] 在服务器用真实那集（第 1 集 · 第 1 章）重跑分镜，确认解析通过；若仍失败，按新文案读到具体字节与片段。
+- [ ] 确认“输出里出现多段 JSON 时直接报错（不放行）”符合产品预期。

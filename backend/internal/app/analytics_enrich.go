@@ -236,11 +236,14 @@ func providerResponsePayloads(responseBody []byte) []map[string]any {
 	// 流式文本的用量只出现在最后一个 SSE data 事件中，不能把整段响应当作 JSON。
 	result := make([]map[string]any, 0)
 	var decoder eventstream.Decoder
-	decoder.Feed(responseBody, func(_, raw string) {
+	collect := func(_, raw string) {
 		if event, ok := decodeProviderResponsePayload([]byte(raw)); ok {
 			result = append(result, event)
 		}
-	})
+	}
+	decoder.Feed(responseBody, collect)
+	// 上游常常在最后一个事件后不发空行就结束，Close 补一次派发，否则用量会丢。
+	decoder.Close(collect)
 	return result
 }
 

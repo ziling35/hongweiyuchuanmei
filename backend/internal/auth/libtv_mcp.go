@@ -264,11 +264,13 @@ func parseMCPSSE(body []byte) ([]byte, error) {
 		}
 	} else {
 		var decoder eventstream.Decoder
-		decoder.Feed(body, func(_, data string) {
+		collect := func(_, data string) {
 			if payload := []byte(data); json.Valid(payload) {
 				last = payload
 			}
-		})
+		}
+		decoder.Feed(body, collect)
+		decoder.Close(collect)
 	}
 	if len(last) == 0 {
 		return nil, errors.New("LibTV MCP 事件流中没有有效结果")

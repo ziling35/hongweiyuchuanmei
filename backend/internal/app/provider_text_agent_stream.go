@@ -87,7 +87,9 @@ func (p *streamingAgentParser) consume(mimeType string, chunk []byte) {
 }
 
 func (p *streamingAgentParser) flush() {
-	p.frames = eventstream.Decoder{}
+	// 上游常在最后一个事件后不发空行就关闭连接，Close 会把这条残帧派发出去；
+	// 否则 message_stop 一类的终止帧被丢弃，整步会被误判成中途断流。
+	p.frames.Close(p.consumeEvent)
 }
 
 func (p *streamingAgentParser) consumeEvent(eventName, data string) {

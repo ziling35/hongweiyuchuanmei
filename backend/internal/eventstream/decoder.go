@@ -6,8 +6,10 @@ import (
 	"strings"
 )
 
-// Decoder belongs to one response. Discard it on EOF: only a blank line
-// dispatches an event, even when the final data line contains valid JSON.
+// Decoder belongs to one response. A blank line dispatches an event; Close
+// dispatches the trailing event that upstreams leave unterminated when they
+// close the connection without a final blank line, so a terminal frame is not
+// silently dropped.
 type Decoder struct {
 	line    bytes.Buffer
 	afterCR bool
@@ -35,23 +37,45 @@ func (d *Decoder) Feed(chunk []byte, emit func(event, data string)) {
 		chunk = chunk[end+1:]
 		line := d.line.String()
 		d.line.Reset()
-		if !d.started {
-			line = strings.TrimPrefix(line, "\uFEFF")
-			d.started = true
-		}
-		if line == "" {
-			if len(d.data) > 0 {
-				emit(d.event, strings.Join(d.data, "\n"))
-			}
-			d.event, d.data = "", nil
-			continue
-		}
-		field, value, _ := strings.Cut(line, ":")
-		switch field {
-		case "data":
-			d.data = append(d.data, strings.TrimPrefix(value, " "))
-		case "event":
-			d.event = strings.TrimPrefix(value, " ")
-		}
+		d.readLine(line, emit)
 	}
+}
+
+// Close dispatches the event still waiting for its blank line and resets the
+// decoder. Call it once at EOF and discard the decoder afterwards.
+func (d *Decoder) Close(emit func(event, data string)) {
+	if d.line.Len() > 0 {
+		line := d.line.String()
+		d.line.Reset()
+		d.readLine(line, emit)
+	}
+	d.dispatch(emit)
+	*d = Decoder{}
+}
+
+func (d *Decoder) readLine(line string, emit func(event, data string)) {
+	if !d.started {
+		line = strings.TrimPrefix(line, "\uFEFF")
+		d.started = true
+	}
+	if line == "" {
+		d.dispatch(emit)
+		return
+	}
+	field, value, _ := strings.Cut(line, ":")
+	switch field {
+	case "data":
+		d.data = append(d.data, strings.TrimPrefix(value, " "))
+	case "event":
+		d.event = strings.TrimPrefix(value, " ")
+	}
+}
+
+// dispatch emits the accumulated data and clears the pending event. Blocks
+// that carry no data line (comments, bare event names) are dropped.
+func (d *Decoder) dispatch(emit func(event, data string)) {
+	if len(d.data) > 0 {
+		emit(d.event, strings.Join(d.data, "\n"))
+	}
+	d.event, d.data = "", nil
 }
