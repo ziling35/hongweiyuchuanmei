@@ -1,0 +1,1229 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "tack2ai-seedance-25",
+  "name": "源点动力 Seedance 2.5 视频",
+  "version": "1.0.0",
+  "author": "影策",
+  "description": "源点动力（ai.tack2ai.cn）td.video.v1 视频协议插件：POST /videos 提交、GET /tasks/{id} 轮询、GET /tasks/{id}/artifacts 取产物，请求固定带 X-TD-Contract: td.video.v1。按首帧尾帧、单图生视频、多模态参考自动推导 mode 字段，素材以公网 URL 直接下发。",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "源点动力 API Key",
+        "required": true,
+        "description": "在源点动力控制台创建的 API 密钥，以 Bearer 方式发送。Base URL 默认 https://ai.tack2ai.cn/v1；换网关时只改主机名，插件声明的 /videos、/tasks/{id} 路径不变。"
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "tack2ai-seedance-25",
+        "label": "源点动力 Seedance 2.5 视频",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://ai.tack2ai.cn/v1",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "源点动力文档给出的模型标识为 `Seedance2.5 value`（含空格，按其「模型参数」页允许值原样填写）；换了渠道别名时按该渠道实际可调用的模型标识填写，插件原样下发。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": false,
+            "mapping": "prompt",
+            "description": "文本提示词，最长 30000 字符。纯参考素材生成、首尾帧补间允许不写提示词，因此不做必填校验；提示词与素材至少要有一项。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.media[type=first_frame|last_frame|reference_image]",
+            "description": "最多 30 张。role 为 first_frame / last_frame 时作为首帧/尾帧下发，其他 role（含空）统一按 reference_image 下发。首尾帧必须成对且不能与参考图、参考视频、参考音频混用。素材必须是源点动力可直接抓取的公网 URL。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.media[type=reference_video]",
+            "description": "最多 10 段参考视频，统一按 reference_video 下发；带参考视频即进入 multi_ref 模式（不是视频编辑接口）。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.media[type=reference_audio]",
+            "description": "最多 10 条参考音频，统一按 reference_audio 下发；带参考音频即进入 multi_ref 模式。"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "required": false,
+            "mapping": "duration",
+            "description": "成片秒数 4–30；未配置时下发 -1，表示由模型按素材和提示词智能选时长。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "ratio",
+            "values": [
+              "adaptive",
+              "21:9",
+              "16:9",
+              "4:3",
+              "1:1",
+              "3:4",
+              "9:16"
+            ],
+            "description": "输出画面比例；未配置时下发 adaptive。首帧/首尾帧任务建议留 adaptive，按输入图自身比例出片。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "values": [
+              "720p",
+              "1080p"
+            ],
+            "description": "输出分辨率档位 720p / 1080p；未配置时下发 720p。"
+          },
+          {
+            "name": "generateAudio",
+            "type": "boolean",
+            "required": false,
+            "mapping": "parameters.generate_audio",
+            "description": "是否生成音频。上游默认 true，但宿主未开启「生成音频」时下发 false；需要有声视频请在视频能力面板开启该开关，或用 providerOptions.tack2ai-seedance-25.generate_audio 强制覆盖。"
+          },
+          {
+            "name": "watermark",
+            "type": "boolean",
+            "required": false,
+            "mapping": "parameters.watermark",
+            "description": "是否添加水印，上游默认 false。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "parameters.* / input.media extra",
+            "description": "命名空间 tack2ai-seedance-25：omni_reference_task_type（auto/reference/edit/extend）、output_format（mp4/mov）、priority（0–9）、generate_audio、return_last_frame、execution_expires_after（3600–259200 秒），以及 body（对象原样合并进请求体，后写覆盖先写）。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.prompt"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$ref": "bindings.mediaCount"
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 需要提示词或至少一个输入素材，不能两者都为空"
+          },
+          {
+            "assert": {
+              "$and": [
+                {
+                  "$lte": [
+                    {
+                      "$len": {
+                        "$ref": "request.images"
+                      }
+                    },
+                    30
+                  ]
+                },
+                {
+                  "$lte": [
+                    {
+                      "$len": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    10
+                  ]
+                },
+                {
+                  "$lte": [
+                    {
+                      "$len": {
+                        "$ref": "request.audios"
+                      }
+                    },
+                    10
+                  ]
+                },
+                {
+                  "$lte": [
+                    {
+                      "$ref": "bindings.mediaCount"
+                    },
+                    50
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 的素材上限是参考图 30 张、参考视频 10 段、参考音频 10 条，合计不超过 50 条"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$ref": "bindings.frameCount"
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.firstFrameCount"
+                        },
+                        1
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.lastFrameCount"
+                        },
+                        1
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.referenceImageCount"
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$not": {
+                        "$ref": "bindings.hasVideo"
+                      }
+                    },
+                    {
+                      "$not": {
+                        "$ref": "bindings.hasAudio"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "首尾帧模式必须正好一张首帧（first_frame）加一张尾帧（last_frame），且不能与参考图、参考视频、参考音频混用；只给一张开场图请把 role 设为 reference_image 走单图生视频"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$in": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    [
+                      0,
+                      -1
+                    ]
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        4
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        30
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 的成片时长必须是 4–30 秒，-1 表示智能时长"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.aspectRatio"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$lower": {
+                        "$ref": "request.aspectRatio"
+                      }
+                    },
+                    [
+                      "adaptive",
+                      "21:9",
+                      "16:9",
+                      "4:3",
+                      "1:1",
+                      "3:4",
+                      "9:16"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 只支持 adaptive、21:9、16:9、4:3、1:1、3:4、9:16 画面比例"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.resolution"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$lower": {
+                        "$ref": "request.resolution"
+                      }
+                    },
+                    [
+                      "720p",
+                      "1080p"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 只支持 720p、1080p 分辨率"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.tack2ai-seedance-25.omni_reference_task_type"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$lower": {
+                        "$ref": "request.providerOptions.tack2ai-seedance-25.omni_reference_task_type"
+                      }
+                    },
+                    [
+                      "auto",
+                      "reference",
+                      "edit",
+                      "extend"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "omni_reference_task_type 仅支持 auto、reference、edit、extend"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.tack2ai-seedance-25.output_format"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$lower": {
+                        "$ref": "request.providerOptions.tack2ai-seedance-25.output_format"
+                      }
+                    },
+                    [
+                      "mp4",
+                      "mov"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "output_format 仅支持 mp4、mov"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.tack2ai-seedance-25.priority"
+                  }
+                },
+                {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$ref": "request.providerOptions.tack2ai-seedance-25.priority"
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$ref": "request.providerOptions.tack2ai-seedance-25.priority"
+                        },
+                        9
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "priority 需在 0–9 之间"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.tack2ai-seedance-25.execution_expires_after"
+                  }
+                },
+                {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$ref": "request.providerOptions.tack2ai-seedance-25.execution_expires_after"
+                        },
+                        3600
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$ref": "request.providerOptions.tack2ai-seedance-25.execution_expires_after"
+                        },
+                        259200
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "execution_expires_after 需在 3600–259200 秒之间"
+          }
+        ],
+        "requestBindings": [
+          {
+            "name": "firstFrameCount",
+            "value": {
+              "$len": {
+                "$filter": {
+                  "from": {
+                    "$ref": "request.images"
+                  },
+                  "as": "media",
+                  "where": {
+                    "$eq": [
+                      {
+                        "$ref": "media.role"
+                      },
+                      "first_frame"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "lastFrameCount",
+            "value": {
+              "$len": {
+                "$filter": {
+                  "from": {
+                    "$ref": "request.images"
+                  },
+                  "as": "media",
+                  "where": {
+                    "$eq": [
+                      {
+                        "$ref": "media.role"
+                      },
+                      "last_frame"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "frameCount",
+            "value": {
+              "$add": [
+                {
+                  "$ref": "bindings.firstFrameCount"
+                },
+                {
+                  "$ref": "bindings.lastFrameCount"
+                }
+              ]
+            }
+          },
+          {
+            "name": "referenceImageCount",
+            "value": {
+              "$len": {
+                "$filter": {
+                  "from": {
+                    "$ref": "request.images"
+                  },
+                  "as": "media",
+                  "where": {
+                    "$not": {
+                      "$in": [
+                        {
+                          "$ref": "media.role"
+                        },
+                        [
+                          "first_frame",
+                          "last_frame"
+                        ]
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "hasVideo",
+            "value": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$ref": "request.videos"
+                  }
+                },
+                0
+              ]
+            }
+          },
+          {
+            "name": "hasAudio",
+            "value": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$ref": "request.audios"
+                  }
+                },
+                0
+              ]
+            }
+          },
+          {
+            "name": "mediaCount",
+            "value": {
+              "$len": {
+                "$ref": "request.inputs"
+              }
+            }
+          },
+          {
+            "name": "mode",
+            "value": {
+              "$switch": {
+                "cases": [
+                  {
+                    "when": {
+                      "$gt": [
+                        {
+                          "$ref": "bindings.frameCount"
+                        },
+                        0
+                      ]
+                    },
+                    "then": "first_last_frame"
+                  },
+                  {
+                    "when": {
+                      "$or": [
+                        {
+                          "$ref": "bindings.hasVideo"
+                        },
+                        {
+                          "$ref": "bindings.hasAudio"
+                        }
+                      ]
+                    },
+                    "then": "multi_ref"
+                  },
+                  {
+                    "when": {
+                      "$gt": [
+                        {
+                          "$ref": "bindings.referenceImageCount"
+                        },
+                        1
+                      ]
+                    },
+                    "then": "multi_ref"
+                  },
+                  {
+                    "when": {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.referenceImageCount"
+                        },
+                        1
+                      ]
+                    },
+                    "then": "image_to_video"
+                  }
+                ],
+                "default": "text_to_video"
+              }
+            }
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/videos",
+          "contentType": "application/json",
+          "headers": {
+            "X-TD-Contract": "td.video.v1"
+          },
+          "body": {
+            "$merge": [
+              {
+                "model": {
+                  "$ref": "request.model"
+                },
+                "prompt": {
+                  "$omitEmpty": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.prompt"
+                        },
+                        ""
+                      ]
+                    }
+                  }
+                },
+                "duration": {
+                  "$if": {
+                    "condition": {
+                      "$gt": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        0
+                      ]
+                    },
+                    "then": {
+                      "$ref": "request.duration"
+                    },
+                    "else": -1
+                  }
+                },
+                "ratio": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.aspectRatio"
+                    },
+                    "adaptive"
+                  ]
+                },
+                "resolution": {
+                  "$lower": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.resolution"
+                      },
+                      "720p"
+                    ]
+                  }
+                },
+                "mode": {
+                  "$ref": "bindings.mode"
+                },
+                "parameters": {
+                  "execution_expires_after": {
+                    "$omitEmpty": {
+                      "$ref": "request.providerOptions.tack2ai-seedance-25.execution_expires_after"
+                    }
+                  },
+                  "generate_audio": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.providerOptions.tack2ai-seedance-25.generate_audio"
+                      },
+                      {
+                        "$ref": "request.generateAudio"
+                      }
+                    ]
+                  },
+                  "omni_reference_task_type": {
+                    "$omitEmpty": {
+                      "$lower": {
+                        "$ref": "request.providerOptions.tack2ai-seedance-25.omni_reference_task_type"
+                      }
+                    }
+                  },
+                  "output_format": {
+                    "$omitEmpty": {
+                      "$lower": {
+                        "$ref": "request.providerOptions.tack2ai-seedance-25.output_format"
+                      }
+                    }
+                  },
+                  "priority": {
+                    "$omitEmpty": {
+                      "$ref": "request.providerOptions.tack2ai-seedance-25.priority"
+                    }
+                  },
+                  "return_last_frame": {
+                    "$omitEmpty": {
+                      "$ref": "request.providerOptions.tack2ai-seedance-25.return_last_frame"
+                    }
+                  },
+                  "watermark": {
+                    "$ref": "request.watermark"
+                  }
+                },
+                "input": {
+                  "$omitEmpty": {
+                    "media": {
+                      "$omitEmpty": {
+                        "$concatArrays": [
+                          {
+                            "$map": {
+                              "from": {
+                                "$sortByOrder": {
+                                  "$ref": "request.images"
+                                }
+                              },
+                              "as": "media",
+                              "in": {
+                                "type": {
+                                  "$switch": {
+                                    "cases": [
+                                      {
+                                        "when": {
+                                          "$in": [
+                                            {
+                                              "$ref": "media.role"
+                                            },
+                                            [
+                                              "first_frame",
+                                              "last_frame"
+                                            ]
+                                          ]
+                                        },
+                                        "then": {
+                                          "$ref": "media.role"
+                                        }
+                                      }
+                                    ],
+                                    "default": "reference_image"
+                                  }
+                                },
+                                "url": {
+                                  "$ref": "media.value"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "$map": {
+                              "from": {
+                                "$sortByOrder": {
+                                  "$ref": "request.videos"
+                                }
+                              },
+                              "as": "media",
+                              "in": {
+                                "type": "reference_video",
+                                "url": {
+                                  "$ref": "media.value"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "$map": {
+                              "from": {
+                                "$sortByOrder": {
+                                  "$ref": "request.audios"
+                                }
+                              },
+                              "as": "media",
+                              "in": {
+                                "type": "reference_audio",
+                                "url": {
+                                  "$ref": "media.value"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.tack2ai-seedance-25.body"
+                  },
+                  {}
+                ]
+              }
+            ]
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/tasks/{{taskId}}",
+          "headers": {
+            "X-TD-Contract": "td.video.v1"
+          }
+        },
+        "result": {
+          "method": "GET",
+          "path": "/tasks/{{taskId}}/artifacts",
+          "headers": {
+            "X-TD-Contract": "td.video.v1"
+          }
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.data.task_id"
+              },
+              {
+                "$ref": "response.data.id"
+              },
+              {
+                "$ref": "response.output.task_id"
+              },
+              {
+                "$ref": "response.content.task_id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$switch": {
+              "cases": [
+                {
+                  "when": {
+                    "$in": [
+                      {
+                        "$lower": {
+                          "$coalesce": [
+                            {
+                              "$ref": "response.status"
+                            },
+                            {
+                              "$ref": "response.state"
+                            },
+                            {
+                              "$ref": "response.task_status"
+                            },
+                            {
+                              "$ref": "response.data.status"
+                            },
+                            {
+                              "$ref": "response.output.task_status"
+                            },
+                            ""
+                          ]
+                        }
+                      },
+                      [
+                        "succeeded",
+                        "success",
+                        "completed",
+                        "complete",
+                        "done",
+                        "finished"
+                      ]
+                    ]
+                  },
+                  "then": "succeeded"
+                },
+                {
+                  "when": {
+                    "$in": [
+                      {
+                        "$lower": {
+                          "$coalesce": [
+                            {
+                              "$ref": "response.status"
+                            },
+                            {
+                              "$ref": "response.state"
+                            },
+                            {
+                              "$ref": "response.task_status"
+                            },
+                            {
+                              "$ref": "response.data.status"
+                            },
+                            {
+                              "$ref": "response.output.task_status"
+                            },
+                            ""
+                          ]
+                        }
+                      },
+                      [
+                        "failed",
+                        "failure",
+                        "error",
+                        "expired",
+                        "timeout"
+                      ]
+                    ]
+                  },
+                  "then": "failed"
+                },
+                {
+                  "when": {
+                    "$in": [
+                      {
+                        "$lower": {
+                          "$coalesce": [
+                            {
+                              "$ref": "response.status"
+                            },
+                            {
+                              "$ref": "response.state"
+                            },
+                            {
+                              "$ref": "response.task_status"
+                            },
+                            {
+                              "$ref": "response.data.status"
+                            },
+                            {
+                              "$ref": "response.output.task_status"
+                            },
+                            ""
+                          ]
+                        }
+                      },
+                      [
+                        "cancelled",
+                        "canceled"
+                      ]
+                    ]
+                  },
+                  "then": "cancelled"
+                },
+                {
+                  "when": {
+                    "$in": [
+                      {
+                        "$lower": {
+                          "$coalesce": [
+                            {
+                              "$ref": "response.status"
+                            },
+                            {
+                              "$ref": "response.state"
+                            },
+                            {
+                              "$ref": "response.task_status"
+                            },
+                            {
+                              "$ref": "response.data.status"
+                            },
+                            {
+                              "$ref": "response.output.task_status"
+                            },
+                            ""
+                          ]
+                        }
+                      },
+                      [
+                        "running",
+                        "processing",
+                        "in_progress",
+                        "generating"
+                      ]
+                    ]
+                  },
+                  "then": "processing"
+                }
+              ],
+              "default": "pending"
+            }
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.detail"
+              },
+              {
+                "$ref": "response.error"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$ref": "response.content.video_url"
+              },
+              {
+                "$ref": "response.video_url"
+              },
+              {
+                "$ref": "response.output.video_url"
+              },
+              {
+                "$ref": "response.data.video_url"
+              },
+              {
+                "$ref": "response.result.video_url"
+              },
+              {
+                "$map": {
+                  "from": {
+                    "$filter": {
+                      "from": {
+                        "$coalesce": [
+                          {
+                            "$ref": "response.artifacts"
+                          },
+                          {
+                            "$ref": "response.data.artifacts"
+                          },
+                          {
+                            "$ref": "response.output.artifacts"
+                          },
+                          {
+                            "$ref": "response.outputs"
+                          },
+                          {
+                            "$ref": "response.videos"
+                          },
+                          []
+                        ]
+                      },
+                      "as": "artifact",
+                      "where": {
+                        "$in": [
+                          {
+                            "$lower": {
+                              "$ref": "artifact.type"
+                            }
+                          },
+                          [
+                            "video",
+                            "video_url",
+                            "mp4",
+                            "mov"
+                          ]
+                        ]
+                      }
+                    }
+                  },
+                  "as": "artifact",
+                  "in": {
+                    "$ref": "artifact.url"
+                  }
+                }
+              },
+              {
+                "$coalesce": [
+                  {
+                    "$ref": "response.artifacts"
+                  },
+                  {
+                    "$ref": "response.data.artifacts"
+                  },
+                  {
+                    "$ref": "response.output.artifacts"
+                  },
+                  {
+                    "$ref": "response.outputs"
+                  },
+                  {
+                    "$ref": "response.videos"
+                  }
+                ]
+              }
+            ]
+          },
+          "images": {
+            "$coalesce": [
+              {
+                "$ref": "response.content.last_frame_url"
+              },
+              {
+                "$ref": "response.last_frame_url"
+              },
+              {
+                "$ref": "response.output.last_frame_url"
+              },
+              {
+                "$ref": "response.data.last_frame_url"
+              },
+              {
+                "$map": {
+                  "from": {
+                    "$filter": {
+                      "from": {
+                        "$coalesce": [
+                          {
+                            "$ref": "response.artifacts"
+                          },
+                          {
+                            "$ref": "response.data.artifacts"
+                          },
+                          {
+                            "$ref": "response.output.artifacts"
+                          },
+                          {
+                            "$ref": "response.outputs"
+                          },
+                          []
+                        ]
+                      },
+                      "as": "artifact",
+                      "where": {
+                        "$in": [
+                          {
+                            "$lower": {
+                              "$ref": "artifact.type"
+                            }
+                          },
+                          [
+                            "image",
+                            "image_url",
+                            "last_frame",
+                            "png",
+                            "jpg",
+                            "jpeg",
+                            "webp"
+                          ]
+                        ]
+                      }
+                    }
+                  },
+                  "as": "artifact",
+                  "in": {
+                    "$ref": "artifact.url"
+                  }
+                }
+              }
+            ]
+          },
+          "usage": {
+            "$coalesce": [
+              {
+                "$ref": "response.usage"
+              },
+              {
+                "$ref": "response.data.usage"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code",
+            "code",
+            "error.type"
+          ],
+          "messagePaths": [
+            "error.message",
+            "message",
+            "detail"
+          ],
+          "resultKind": "video",
+          "resultEphemeral": true
+        }
+      }
+    ]
+  },
+  "documentation": "# 源点动力 Seedance 2.5 视频\n\n源点动力（`https://ai.tack2ai.cn`）`td.video.v1` 视频协议插件。一个包内含一个 provider，覆盖 Seedance 2.5 的文生视频、图生视频、首尾帧补间和多模态参考四种模式：\n\n| 步骤 | 请求 |\n| --- | --- |\n| 创建 | `POST /v1/videos` |\n| 查询 | `GET /v1/tasks/{TASK_ID}` |\n| 产物 | `GET /v1/tasks/{TASK_ID}/artifacts` |\n\n三个请求固定带 `X-TD-Contract: td.video.v1`，鉴权用 `Authorization: Bearer <API_KEY>`。\n\n## 安装与配置\n\n1. 管理员在「插件 → 导入插件」上传 `tack2ai-seedance-25.yingce-plugin`，并启用插件。\n2. 在系统渠道或用户自定义渠道里选择 `源点动力 Seedance 2.5 视频`。\n3. 填入源点动力 API Key（Bearer）。Base URL 默认 `https://ai.tack2ai.cn/v1`；换网关时只改主机名，插件声明的 `/videos`、`/tasks/{id}` 路径不变。\n4. 模型名按源点动力「模型参数」页的允许值填写：文档写作 `Seedance2.5 value`（含空格，原样照抄）。插件不做模型名映射，也不猜型号别名，填什么就下发什么。\n\n## 模式自动推导\n\n上游要求显式传 `mode`，且每种模式的素材种类互斥。插件按实际素材推导，不需要用户手选：\n\n| 素材情况 | 推导 `mode` | 说明 |\n| --- | --- | --- |\n| 有 `first_frame` 或 `last_frame` | `first_last_frame` | 必须正好一张首帧 + 一张尾帧，且不带其他素材，否则插件在提交前报错 |\n| 有参考视频或参考音频 | `multi_ref` | 全模态参考 |\n| 参考图 ≥ 2 张 | `multi_ref` | 多图参考 |\n| 参考图正好 1 张 | `image_to_video` | 图生视频 |\n| 无素材 | `text_to_video` | 文生视频，请求里不带 `input` |\n\n首尾帧与参考图不能混用：想在多图参考里放“开场构图”，请把 role 留空或设为 `reference_image`，不要用 `first_frame`。\n\n## 参数\n\n| 统一字段 | 上游字段 | 边界 |\n| --- | --- | --- |\n| `prompt` | `prompt` | 最长 30000 字符；与素材至少给一项 |\n| `images` / `videos` / `audios` | `input.media[].{type,url}` | 参考图 ≤30、参考视频 ≤10、参考音频 ≤10，合计 ≤50 |\n| `duration` | `duration` | 4–30 秒；未配置时下发 `-1`（智能时长） |\n| `aspectRatio` | `ratio` | `adaptive` `21:9` `16:9` `4:3` `1:1` `3:4` `9:16`；未配置时 `adaptive` |\n| `resolution` | `resolution` | `720p` `1080p`；未配置时 `720p` |\n| `generateAudio` | `parameters.generate_audio` | 上游默认 true，但宿主未开音频开关时下发 false |\n| `watermark` | `parameters.watermark` | 默认 false |\n| `providerOptions` | `parameters.*` | 见下方扩展键 |\n\n扩展键都在 `providerOptions.tack2ai-seedance-25` 命名空间下：`omni_reference_task_type`（`auto`/`reference`/`edit`/`extend`）、`output_format`（`mp4`/`mov`）、`priority`（0–9）、`generate_audio`、`return_last_frame`、`execution_expires_after`（3600–259200 秒），以及 `body`——对象原样合并进请求体，后写覆盖先写，用来透传后续新增字段。\n\n## 边界\n\n- 素材必须是源点动力可直接抓取的公网 URL（声明 `requiresPublicMediaUrls`）；宿主没有配置服务器访问地址时会明确报错，不回退 base64。\n- 上游没有文档化的幂等键，插件不声明 `idempotentCreate`，创建失败不会用同一请求体重试，避免重复建单计费。已有任务 ID 时直接查询状态，不要重新提交。\n- 产物地址按临时地址处理（`resultEphemeral`），由宿主立即下载并持久化。\n- 上游文档没有给出任务查询与产物的响应体样例；插件对 `status` / `task_id` / 产物地址做了多路径兜底映射，实际字段见 [docs/interface.md](docs/interface.md)。真机联调时若发现新字段，补到 `response` 映射即可，不需要改后端。\n- 审核：源点动力会对输入输出做内容审核，参数与素材都合规仍可能被拒绝，错误信息按上游原文展示。\n\n完整接口见 [docs/interface.md](docs/interface.md)。\n\n---\n\n# 源点动力 Seedance 2.5 接口字段\n\n## 协议身份\n\n- 插件 ID：`tack2ai-seedance-25`。\n- Provider ID：`tack2ai-seedance-25`，能力 `video`，作用域：系统渠道、用户自定义渠道、画布、创作页、Agent。\n- 默认 Base URL：`https://ai.tack2ai.cn/v1`。\n- 鉴权驱动：`bearer`，字段 `apiKey`，请求头 `Authorization: Bearer <API_KEY>`。\n- 协议头：创建、查询、产物三个请求都固定带 `X-TD-Contract: td.video.v1`。\n- 创建：`POST /videos`（`application/json`）。\n- 查询：`GET /tasks/{{taskId}}`。\n- 产物：`GET /tasks/{{taskId}}/artifacts`（返回 JSON 时按 `response` 映射再取一次地址；返回二进制时直接落盘）。\n- 关键声明：`requiresPublicMediaUrls: true`、`resultEphemeral: true`、`resultKind: video`；未声明 `idempotentCreate`（上游没有文档化幂等键，不重试创建）。\n\n## 配置字段\n\n| 字段 | 类型 | 必填 | 含义 |\n| --- | --- | --- | --- |\n| `apiKey` | secret | 是 | 源点动力 API Key，需具备该模型的视频调用权限且账户有余额 |\n\n## Base URL 拼接\n\n插件声明的是相对路径 `/videos`、`/tasks/{{taskId}}`、`/tasks/{{taskId}}/artifacts`，由宿主 `ChannelAPIURL` 拼接：\n\n- Base URL 写 `https://ai.tack2ai.cn/v1`（默认）：`/v1` 已是宿主已知版本前缀，请求路径原样接上，得到 `https://ai.tack2ai.cn/v1/videos`。\n- Base URL 写 `https://ai.tack2ai.cn`：宿主补默认前缀 `/v1`，结果同上。\n- 换网关只改主机名，路径不用动。\n\n## 统一字段映射\n\n| 统一字段 | 类型 | 必填 | 上游映射 | 说明 |\n| --- | --- | --- | --- | --- |\n| `model` | string | 是 | `model` | 原样下发，不做型号别名猜测 |\n| `prompt` | string | 否 | `prompt` | 去掉首尾空白后下发；为空时不下发该键 |\n| `images` | media[] | 否 | `input.media[].{type,url}` | role 为 `first_frame` / `last_frame` 原样作为 `type`，其他 role 一律 `reference_image` |\n| `videos` | media[] | 否 | `input.media[type=reference_video]` | 统一 `reference_video` |\n| `audios` | media[] | 否 | `input.media[type=reference_audio]` | 统一 `reference_audio` |\n| `duration` | integer | 否 | `duration` | 大于 0 原样下发，否则下发 `-1` |\n| `aspectRatio` | string | 否 | `ratio` | 未配置时 `adaptive` |\n| `resolution` | string | 否 | `resolution` | 转小写后下发，未配置时 `720p` |\n| `generateAudio` | boolean | 否 | `parameters.generate_audio` | `providerOptions.tack2ai-seedance-25.generate_audio` → `request.generateAudio` |\n| `watermark` | boolean | 否 | `parameters.watermark` | 直接取 `request.watermark` |\n| `providerOptions` | object | 否 | `parameters.*` / 请求体合并 | 见下方扩展键 |\n\n素材顺序：图片按 `order` 排序后排在前面，其次是视频、音频。`input` 整体为空（`text_to_video`）时不下发 `input` 键。\n\n### 扩展键（`providerOptions.tack2ai-seedance-25.*`）\n\n| 键 | 上游位置 | 边界 |\n| --- | --- | --- |\n| `omni_reference_task_type` | `parameters.omni_reference_task_type` | `auto` / `reference` / `edit` / `extend`，转小写；未设置时不下发（上游默认 auto） |\n| `output_format` | `parameters.output_format` | `mp4` / `mov`，转小写 |\n| `priority` | `parameters.priority` | 0–9 |\n| `generate_audio` | `parameters.generate_audio` | 覆盖渠道的音频开关 |\n| `return_last_frame` | `parameters.return_last_frame` | 布尔；返回的尾帧按图片结果一并持久化 |\n| `execution_expires_after` | `parameters.execution_expires_after` | 3600–259200 秒 |\n| `body` | 顶层请求体 | 对象按 `$merge` 规则合并，后写覆盖先写，可覆盖上面任一字段 |\n\n`parameters` 里不允许出现额外字段（上游 `允许额外字段: false`），因此没有透传开关的字段请用 `body` 覆盖，不要塞在 `parameters` 外层。\n\n## mode 推导\n\n上游要求 `mode` 与素材种类严格匹配，插件按 `requestBindings` 推导后下发：\n\n| 条件（按顺序判定） | `mode` | 上游该模式的素材约束 |\n| --- | --- | --- |\n| 图片里出现 `first_frame` 或 `last_frame` | `first_last_frame` | 只允许 `first_frame` + `last_frame`，正好 2 项 |\n| 有参考视频或参考音频 | `multi_ref` | 只允许 `reference_image` / `reference_video` / `reference_audio` |\n| 参考图 ≥ 2 张 | `multi_ref` | 同上 |\n| 参考图正好 1 张 | `image_to_video` | 只允许 1 张 `reference_image` |\n| 无素材 | `text_to_video` | 不允许任何素材 |\n\n校验规则（提交前在插件侧失败，不发上游）：\n\n- 首尾帧必须正好一张 `first_frame` 加一张 `last_frame`，且不能同时带参考图、参考视频、参考音频。\n- 提示词与素材不能同时为空。\n- 参考图 ≤30、参考视频 ≤10、参考音频 ≤10，合计 ≤50。\n- `duration` 为 0（未配置）、`-1` 或 4–30。\n- `aspectRatio` ∈ `adaptive` / `21:9` / `16:9` / `4:3` / `1:1` / `3:4` / `9:16`。\n- `resolution`（转小写）∈ `720p` / `1080p`。\n- `omni_reference_task_type`、`output_format`、`priority`、`execution_expires_after` 按上表边界校验。\n\n## 状态词表\n\n宿主按 `pending` / `processing` / `succeeded` / `failed` / `cancelled` 归一。插件先把 `status`、`state`、`task_status`、`data.status`、`output.task_status` 中第一个非空值转小写，再按下表匹配，未命中一律 `pending`：\n\n| 上游取值 | 归一 |\n| --- | --- |\n| `succeeded` / `success` / `completed` / `complete` / `done` / `finished` | `succeeded` |\n| `failed` / `failure` / `error` / `expired` / `timeout` | `failed` |\n| `cancelled` / `canceled` | `cancelled` |\n| `running` / `processing` / `in_progress` / `generating` | `processing` |\n| `queued` / `pending` / 其他 | `pending`（继续查询） |\n\n产物接口返回的 JSON 里通常没有状态字段，解析后按 `pending` 处理；带媒体地址时宿主会把“已完成但没有媒体”宽限期内继续查询，拿到地址后立即收尾。\n\n## 响应映射\n\n| 映射位置 | 上游路径 |\n| --- | --- |\n| `response.taskId` | `task_id` → `id` → `data.task_id` → `data.id` → `output.task_id` → `content.task_id` → 提交时的任务 ID |\n| `response.status` | `status` / `state` / `task_status` / `data.status` / `output.task_status` |\n| `response.message` | `error.message` → `message` → `detail` → `error` |\n| `response.videos` | `content.video_url` → `video_url` → `output.video_url` → `data.video_url` → `result.video_url` → `artifacts`（`type` ∈ video / video_url / mp4 / mov）取 `url` → `artifacts` / `outputs` / `videos` 原样列表 |\n| `response.images` | `content.last_frame_url` → `last_frame_url` → `output.last_frame_url` → `data.last_frame_url` → `artifacts`（`type` ∈ image / last_frame / 图片扩展名）取 `url` |\n| `response.usage` | `usage` → `data.usage` |\n| `errorPaths` | `error.code` / `code` / `error.type` |\n| `messagePaths` | `error.message` / `message` / `detail` |\n\n上游文档没有附任务查询与产物接口的响应体样例，因此产物地址做了多路径兜底：真机联调时若返回的是别的字段，改 `response.videos` 的路径即可，不需要改后端代码。\n\n## 错误与重试\n\n- HTTP 4xx：参数、权限、余额或内容审核问题，宿主不重试，直接把上游 `error.code` / `error.message` 透出。\n- HTTP 429 / 5xx / 传输错误：插件未声明幂等，创建只尝试一次；此时任务在插件侧直接失败，请到源点动力控制台确认是否已经建单，再决定是否重试。\n- 已有任务 ID 时优先查询 `GET /tasks/{id}`，不要重新提交同一提示词。\n\n## 使用示例\n\n等价于直接用源点动力网关调用（文生视频）：\n\n```bash\ncurl -sS -X POST 'https://ai.tack2ai.cn/v1/videos' \\\n  -H \"Authorization: Bearer $TACK2AI_API_KEY\" \\\n  -H 'X-TD-Contract: td.video.v1' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\n  \"model\": \"Seedance2.5 value\",\n  \"prompt\": \"海边日落，镜头缓慢推进\",\n  \"duration\": -1,\n  \"ratio\": \"adaptive\",\n  \"resolution\": \"720p\",\n  \"mode\": \"text_to_video\",\n  \"parameters\": {\"generate_audio\": true, \"watermark\": false}\n}'\n\ncurl -sS 'https://ai.tack2ai.cn/v1/tasks/TASK_ID' \\\n  -H \"Authorization: Bearer $TACK2AI_API_KEY\" \\\n  -H 'X-TD-Contract: td.video.v1'\n\ncurl -sS 'https://ai.tack2ai.cn/v1/tasks/TASK_ID/artifacts' \\\n  -H \"Authorization: Bearer $TACK2AI_API_KEY\" \\\n  -H 'X-TD-Contract: td.video.v1'\n```\n\n首尾帧补间的请求体由插件自动补 `mode`：\n\n```json\n{\n  \"model\": \"Seedance2.5 value\",\n  \"prompt\": \"两个人从相拥到转身离开\",\n  \"duration\": 8,\n  \"ratio\": \"adaptive\",\n  \"resolution\": \"720p\",\n  \"mode\": \"first_last_frame\",\n  \"parameters\": {\"generate_audio\": true, \"watermark\": false},\n  \"input\": {\n    \"media\": [\n      {\"type\": \"first_frame\", \"url\": \"https://cdn.example.com/a.jpg\"},\n      {\"type\": \"last_frame\", \"url\": \"https://cdn.example.com/b.jpg\"}\n    ]\n  }\n}\n```\n\n## 兼容边界\n\n- 素材必须是上游可直接抓取的公网 URL；宿主未配置「服务器访问地址」/`CANVAS_PUBLIC_BASE_URL` 时会明确报错，不静默回退 base64。\n- 覆盖范围是视频生成：`GET /tasks/{id}` 与 `GET /tasks/{id}/artifacts` 之外的模型列表、余额、计价接口不属于本插件。\n- 画布和创作页只按 `text_to_video` / `image_to_video` / `first_last_frame` / `multi_ref` 四种模式出片，不提供单独的视频编辑、延长入口；需要上游按编辑或延长处理时，用 `providerOptions.tack2ai-seedance-25.omni_reference_task_type` 显式指定，并按上游要求同时给素材与提示词。\n- 比例、分辨率、音频等未配置项按上游文档默认值补齐（`adaptive` / `720p` / `false`），插件不按型号猜档位；超出范围由上游返回错误，错误信息原样透出。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、Agent、查询、取消、结果下载、响应和 Agent 响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"tack2ai-seedance-25\",\n  \"name\": \"源点动力 Seedance 2.5 视频\",\n  \"version\": \"1.0.0\",\n  \"author\": \"影策\",\n  \"description\": \"源点动力（ai.tack2ai.cn）td.video.v1 视频协议插件：POST /videos 提交、GET /tasks/{id} 轮询、GET /tasks/{id}/artifacts 取产物，请求固定带 X-TD-Contract: td.video.v1。按首帧尾帧、单图生视频、多模态参考自动推导 mode 字段，素材以公网 URL 直接下发。\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"源点动力 API Key\",\n        \"required\": true,\n        \"description\": \"在源点动力控制台创建的 API 密钥，以 Bearer 方式发送。Base URL 默认 https://ai.tack2ai.cn/v1；换网关时只改主机名，插件声明的 /videos、/tasks/{id} 路径不变。\"\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"tack2ai-seedance-25\",\n        \"label\": \"源点动力 Seedance 2.5 视频\",\n        \"capabilities\": [\n          \"video\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"https://ai.tack2ai.cn/v1\",\n        \"requiresPublicMediaUrls\": true,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"源点动力文档给出的模型标识为 `Seedance2.5 value`（含空格，按其「模型参数」页允许值原样填写）；换了渠道别名时按该渠道实际可调用的模型标识填写，插件原样下发。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"prompt\",\n            \"description\": \"文本提示词，最长 30000 字符。纯参考素材生成、首尾帧补间允许不写提示词，因此不做必填校验；提示词与素材至少要有一项。\"\n          },\n          {\n            \"name\": \"images\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"input.media[type=first_frame|last_frame|reference_image]\",\n            \"description\": \"最多 30 张。role 为 first_frame / last_frame 时作为首帧/尾帧下发，其他 role（含空）统一按 reference_image 下发。首尾帧必须成对且不能与参考图、参考视频、参考音频混用。素材必须是源点动力可直接抓取的公网 URL。\"\n          },\n          {\n            \"name\": \"videos\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"input.media[type=reference_video]\",\n            \"description\": \"最多 10 段参考视频，统一按 reference_video 下发；带参考视频即进入 multi_ref 模式（不是视频编辑接口）。\"\n          },\n          {\n            \"name\": \"audios\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"input.media[type=reference_audio]\",\n            \"description\": \"最多 10 条参考音频，统一按 reference_audio 下发；带参考音频即进入 multi_ref 模式。\"\n          },\n          {\n            \"name\": \"duration\",\n            \"type\": \"integer\",\n            \"required\": false,\n            \"mapping\": \"duration\",\n            \"description\": \"成片秒数 4–30；未配置时下发 -1，表示由模型按素材和提示词智能选时长。\"\n          },\n          {\n            \"name\": \"aspectRatio\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"ratio\",\n            \"values\": [\n              \"adaptive\",\n              \"21:9\",\n              \"16:9\",\n              \"4:3\",\n              \"1:1\",\n              \"3:4\",\n              \"9:16\"\n            ],\n            \"description\": \"输出画面比例；未配置时下发 adaptive。首帧/首尾帧任务建议留 adaptive，按输入图自身比例出片。\"\n          },\n          {\n            \"name\": \"resolution\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"resolution\",\n            \"values\": [\n              \"720p\",\n              \"1080p\"\n            ],\n            \"description\": \"输出分辨率档位 720p / 1080p；未配置时下发 720p。\"\n          },\n          {\n            \"name\": \"generateAudio\",\n            \"type\": \"boolean\",\n            \"required\": false,\n            \"mapping\": \"parameters.generate_audio\",\n            \"description\": \"是否生成音频。上游默认 true，但宿主未开启「生成音频」时下发 false；需要有声视频请在视频能力面板开启该开关，或用 providerOptions.tack2ai-seedance-25.generate_audio 强制覆盖。\"\n          },\n          {\n            \"name\": \"watermark\",\n            \"type\": \"boolean\",\n            \"required\": false,\n            \"mapping\": \"parameters.watermark\",\n            \"description\": \"是否添加水印，上游默认 false。\"\n          },\n          {\n            \"name\": \"providerOptions\",\n            \"type\": \"object\",\n            \"required\": false,\n            \"mapping\": \"parameters.* / input.media extra\",\n            \"description\": \"命名空间 tack2ai-seedance-25：omni_reference_task_type（auto/reference/edit/extend）、output_format（mp4/mov）、priority（0–9）、generate_audio、return_last_frame、execution_expires_after（3600–259200 秒），以及 body（对象原样合并进请求体，后写覆盖先写）。\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$trim\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.prompt\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$gt\": [\n                    {\n                      \"$ref\": \"bindings.mediaCount\"\n                    },\n                    0\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 2.5 需要提示词或至少一个输入素材，不能两者都为空\"\n          },\n          {\n            \"assert\": {\n              \"$and\": [\n                {\n                  \"$lte\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.images\"\n                      }\n                    },\n                    30\n                  ]\n                },\n                {\n                  \"$lte\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.videos\"\n                      }\n                    },\n                    10\n                  ]\n                },\n                {\n                  \"$lte\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.audios\"\n                      }\n                    },\n                    10\n                  ]\n                },\n                {\n                  \"$lte\": [\n                    {\n                      \"$ref\": \"bindings.mediaCount\"\n                    },\n                    50\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 2.5 的素材上限是参考图 30 张、参考视频 10 段、参考音频 10 条，合计不超过 50 条\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$ref\": \"bindings.frameCount\"\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.firstFrameCount\"\n                        },\n                        1\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.lastFrameCount\"\n                        },\n                        1\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.referenceImageCount\"\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$not\": {\n                        \"$ref\": \"bindings.hasVideo\"\n                      }\n                    },\n                    {\n                      \"$not\": {\n                        \"$ref\": \"bindings.hasAudio\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"首尾帧模式必须正好一张首帧（first_frame）加一张尾帧（last_frame），且不能与参考图、参考视频、参考音频混用；只给一张开场图请把 role 设为 reference_image 走单图生视频\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$in\": [\n                    {\n                      \"$ref\": \"request.duration\"\n                    },\n                    [\n                      0,\n                      -1\n                    ]\n                  ]\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$gte\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        4\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        30\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 2.5 的成片时长必须是 4–30 秒，-1 表示智能时长\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$not\": {\n                    \"$ref\": \"request.aspectRatio\"\n                  }\n                },\n                {\n                  \"$in\": [\n                    {\n                      \"$lower\": {\n                        \"$ref\": \"request.aspectRatio\"\n                      }\n                    },\n                    [\n                      \"adaptive\",\n                      \"21:9\",\n                      \"16:9\",\n                      \"4:3\",\n                      \"1:1\",\n                      \"3:4\",\n                      \"9:16\"\n                    ]\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 2.5 只支持 adaptive、21:9、16:9、4:3、1:1、3:4、9:16 画面比例\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$not\": {\n                    \"$ref\": \"request.resolution\"\n                  }\n                },\n                {\n                  \"$in\": [\n                    {\n                      \"$lower\": {\n                        \"$ref\": \"request.resolution\"\n                      }\n                    },\n                    [\n                      \"720p\",\n                      \"1080p\"\n                    ]\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 2.5 只支持 720p、1080p 分辨率\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$not\": {\n                    \"$ref\": \"request.providerOptions.tack2ai-seedance-25.omni_reference_task_type\"\n                  }\n                },\n                {\n                  \"$in\": [\n                    {\n                      \"$lower\": {\n                        \"$ref\": \"request.providerOptions.tack2ai-seedance-25.omni_reference_task_type\"\n                      }\n                    },\n                    [\n                      \"auto\",\n                      \"reference\",\n                      \"edit\",\n                      \"extend\"\n                    ]\n                  ]\n                }\n              ]\n            },\n            \"message\": \"omni_reference_task_type 仅支持 auto、reference、edit、extend\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$not\": {\n                    \"$ref\": \"request.providerOptions.tack2ai-seedance-25.output_format\"\n                  }\n                },\n                {\n                  \"$in\": [\n                    {\n                      \"$lower\": {\n                        \"$ref\": \"request.providerOptions.tack2ai-seedance-25.output_format\"\n                      }\n                    },\n                    [\n                      \"mp4\",\n                      \"mov\"\n                    ]\n                  ]\n                }\n              ]\n            },\n            \"message\": \"output_format 仅支持 mp4、mov\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$not\": {\n                    \"$ref\": \"request.providerOptions.tack2ai-seedance-25.priority\"\n                  }\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$gte\": [\n                        {\n                          \"$ref\": \"request.providerOptions.tack2ai-seedance-25.priority\"\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$ref\": \"request.providerOptions.tack2ai-seedance-25.priority\"\n                        },\n                        9\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"priority 需在 0–9 之间\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$not\": {\n                    \"$ref\": \"request.providerOptions.tack2ai-seedance-25.execution_expires_after\"\n                  }\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$gte\": [\n                        {\n                          \"$ref\": \"request.providerOptions.tack2ai-seedance-25.execution_expires_after\"\n                        },\n                        3600\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$ref\": \"request.providerOptions.tack2ai-seedance-25.execution_expires_after\"\n                        },\n                        259200\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"execution_expires_after 需在 3600–259200 秒之间\"\n          }\n        ],\n        \"requestBindings\": [\n          {\n            \"name\": \"firstFrameCount\",\n            \"value\": {\n              \"$len\": {\n                \"$filter\": {\n                  \"from\": {\n                    \"$ref\": \"request.images\"\n                  },\n                  \"as\": \"media\",\n                  \"where\": {\n                    \"$eq\": [\n                      {\n                        \"$ref\": \"media.role\"\n                      },\n                      \"first_frame\"\n                    ]\n                  }\n                }\n              }\n            }\n          },\n          {\n            \"name\": \"lastFrameCount\",\n            \"value\": {\n              \"$len\": {\n                \"$filter\": {\n                  \"from\": {\n                    \"$ref\": \"request.images\"\n                  },\n                  \"as\": \"media\",\n                  \"where\": {\n                    \"$eq\": [\n                      {\n                        \"$ref\": \"media.role\"\n                      },\n                      \"last_frame\"\n                    ]\n                  }\n                }\n              }\n            }\n          },\n          {\n            \"name\": \"frameCount\",\n            \"value\": {\n              \"$add\": [\n                {\n                  \"$ref\": \"bindings.firstFrameCount\"\n                },\n                {\n                  \"$ref\": \"bindings.lastFrameCount\"\n                }\n              ]\n            }\n          },\n          {\n            \"name\": \"referenceImageCount\",\n            \"value\": {\n              \"$len\": {\n                \"$filter\": {\n                  \"from\": {\n                    \"$ref\": \"request.images\"\n                  },\n                  \"as\": \"media\",\n                  \"where\": {\n                    \"$not\": {\n                      \"$in\": [\n                        {\n                          \"$ref\": \"media.role\"\n                        },\n                        [\n                          \"first_frame\",\n                          \"last_frame\"\n                        ]\n                      ]\n                    }\n                  }\n                }\n              }\n            }\n          },\n          {\n            \"name\": \"hasVideo\",\n            \"value\": {\n              \"$gt\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.videos\"\n                  }\n                },\n                0\n              ]\n            }\n          },\n          {\n            \"name\": \"hasAudio\",\n            \"value\": {\n              \"$gt\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.audios\"\n                  }\n                },\n                0\n              ]\n            }\n          },\n          {\n            \"name\": \"mediaCount\",\n            \"value\": {\n              \"$len\": {\n                \"$ref\": \"request.inputs\"\n              }\n            }\n          },\n          {\n            \"name\": \"mode\",\n            \"value\": {\n              \"$switch\": {\n                \"cases\": [\n                  {\n                    \"when\": {\n                      \"$gt\": [\n                        {\n                          \"$ref\": \"bindings.frameCount\"\n                        },\n                        0\n                      ]\n                    },\n                    \"then\": \"first_last_frame\"\n                  },\n                  {\n                    \"when\": {\n                      \"$or\": [\n                        {\n                          \"$ref\": \"bindings.hasVideo\"\n                        },\n                        {\n                          \"$ref\": \"bindings.hasAudio\"\n                        }\n                      ]\n                    },\n                    \"then\": \"multi_ref\"\n                  },\n                  {\n                    \"when\": {\n                      \"$gt\": [\n                        {\n                          \"$ref\": \"bindings.referenceImageCount\"\n                        },\n                        1\n                      ]\n                    },\n                    \"then\": \"multi_ref\"\n                  },\n                  {\n                    \"when\": {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.referenceImageCount\"\n                        },\n                        1\n                      ]\n                    },\n                    \"then\": \"image_to_video\"\n                  }\n                ],\n                \"default\": \"text_to_video\"\n              }\n            }\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/videos\",\n          \"contentType\": \"application/json\",\n          \"headers\": {\n            \"X-TD-Contract\": \"td.video.v1\"\n          },\n          \"body\": {\n            \"$merge\": [\n              {\n                \"model\": {\n                  \"$ref\": \"request.model\"\n                },\n                \"prompt\": {\n                  \"$omitEmpty\": {\n                    \"$trim\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.prompt\"\n                        },\n                        \"\"\n                      ]\n                    }\n                  }\n                },\n                \"duration\": {\n                  \"$if\": {\n                    \"condition\": {\n                      \"$gt\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        0\n                      ]\n                    },\n                    \"then\": {\n                      \"$ref\": \"request.duration\"\n                    },\n                    \"else\": -1\n                  }\n                },\n                \"ratio\": {\n                  \"$coalesce\": [\n                    {\n                      \"$ref\": \"request.aspectRatio\"\n                    },\n                    \"adaptive\"\n                  ]\n                },\n                \"resolution\": {\n                  \"$lower\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.resolution\"\n                      },\n                      \"720p\"\n                    ]\n                  }\n                },\n                \"mode\": {\n                  \"$ref\": \"bindings.mode\"\n                },\n                \"parameters\": {\n                  \"execution_expires_after\": {\n                    \"$omitEmpty\": {\n                      \"$ref\": \"request.providerOptions.tack2ai-seedance-25.execution_expires_after\"\n                    }\n                  },\n                  \"generate_audio\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.tack2ai-seedance-25.generate_audio\"\n                      },\n                      {\n                        \"$ref\": \"request.generateAudio\"\n                      }\n                    ]\n                  },\n                  \"omni_reference_task_type\": {\n                    \"$omitEmpty\": {\n                      \"$lower\": {\n                        \"$ref\": \"request.providerOptions.tack2ai-seedance-25.omni_reference_task_type\"\n                      }\n                    }\n                  },\n                  \"output_format\": {\n                    \"$omitEmpty\": {\n                      \"$lower\": {\n                        \"$ref\": \"request.providerOptions.tack2ai-seedance-25.output_format\"\n                      }\n                    }\n                  },\n                  \"priority\": {\n                    \"$omitEmpty\": {\n                      \"$ref\": \"request.providerOptions.tack2ai-seedance-25.priority\"\n                    }\n                  },\n                  \"return_last_frame\": {\n                    \"$omitEmpty\": {\n                      \"$ref\": \"request.providerOptions.tack2ai-seedance-25.return_last_frame\"\n                    }\n                  },\n                  \"watermark\": {\n                    \"$ref\": \"request.watermark\"\n                  }\n                },\n                \"input\": {\n                  \"$omitEmpty\": {\n                    \"media\": {\n                      \"$omitEmpty\": {\n                        \"$concatArrays\": [\n                          {\n                            \"$map\": {\n                              \"from\": {\n                                \"$sortByOrder\": {\n                                  \"$ref\": \"request.images\"\n                                }\n                              },\n                              \"as\": \"media\",\n                              \"in\": {\n                                \"type\": {\n                                  \"$switch\": {\n                                    \"cases\": [\n                                      {\n                                        \"when\": {\n                                          \"$in\": [\n                                            {\n                                              \"$ref\": \"media.role\"\n                                            },\n                                            [\n                                              \"first_frame\",\n                                              \"last_frame\"\n                                            ]\n                                          ]\n                                        },\n                                        \"then\": {\n                                          \"$ref\": \"media.role\"\n                                        }\n                                      }\n                                    ],\n                                    \"default\": \"reference_image\"\n                                  }\n                                },\n                                \"url\": {\n                                  \"$ref\": \"media.value\"\n                                }\n                              }\n                            }\n                          },\n                          {\n                            \"$map\": {\n                              \"from\": {\n                                \"$sortByOrder\": {\n                                  \"$ref\": \"request.videos\"\n                                }\n                              },\n                              \"as\": \"media\",\n                              \"in\": {\n                                \"type\": \"reference_video\",\n                                \"url\": {\n                                  \"$ref\": \"media.value\"\n                                }\n                              }\n                            }\n                          },\n                          {\n                            \"$map\": {\n                              \"from\": {\n                                \"$sortByOrder\": {\n                                  \"$ref\": \"request.audios\"\n                                }\n                              },\n                              \"as\": \"media\",\n                              \"in\": {\n                                \"type\": \"reference_audio\",\n                                \"url\": {\n                                  \"$ref\": \"media.value\"\n                                }\n                              }\n                            }\n                          }\n                        ]\n                      }\n                    }\n                  }\n                }\n              },\n              {\n                \"$coalesce\": [\n                  {\n                    \"$ref\": \"request.providerOptions.tack2ai-seedance-25.body\"\n                  },\n                  {}\n                ]\n              }\n            ]\n          }\n        },\n        \"poll\": {\n          \"method\": \"GET\",\n          \"path\": \"/tasks/{{taskId}}\",\n          \"headers\": {\n            \"X-TD-Contract\": \"td.video.v1\"\n          }\n        },\n        \"result\": {\n          \"method\": \"GET\",\n          \"path\": \"/tasks/{{taskId}}/artifacts\",\n          \"headers\": {\n            \"X-TD-Contract\": \"td.video.v1\"\n          }\n        },\n        \"response\": {\n          \"taskId\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.task_id\"\n              },\n              {\n                \"$ref\": \"response.id\"\n              },\n              {\n                \"$ref\": \"response.data.task_id\"\n              },\n              {\n                \"$ref\": \"response.data.id\"\n              },\n              {\n                \"$ref\": \"response.output.task_id\"\n              },\n              {\n                \"$ref\": \"response.content.task_id\"\n              },\n              {\n                \"$ref\": \"taskId\"\n              }\n            ]\n          },\n          \"status\": {\n            \"$switch\": {\n              \"cases\": [\n                {\n                  \"when\": {\n                    \"$in\": [\n                      {\n                        \"$lower\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"response.status\"\n                            },\n                            {\n                              \"$ref\": \"response.state\"\n                            },\n                            {\n                              \"$ref\": \"response.task_status\"\n                            },\n                            {\n                              \"$ref\": \"response.data.status\"\n                            },\n                            {\n                              \"$ref\": \"response.output.task_status\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      },\n                      [\n                        \"succeeded\",\n                        \"success\",\n                        \"completed\",\n                        \"complete\",\n                        \"done\",\n                        \"finished\"\n                      ]\n                    ]\n                  },\n                  \"then\": \"succeeded\"\n                },\n                {\n                  \"when\": {\n                    \"$in\": [\n                      {\n                        \"$lower\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"response.status\"\n                            },\n                            {\n                              \"$ref\": \"response.state\"\n                            },\n                            {\n                              \"$ref\": \"response.task_status\"\n                            },\n                            {\n                              \"$ref\": \"response.data.status\"\n                            },\n                            {\n                              \"$ref\": \"response.output.task_status\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      },\n                      [\n                        \"failed\",\n                        \"failure\",\n                        \"error\",\n                        \"expired\",\n                        \"timeout\"\n                      ]\n                    ]\n                  },\n                  \"then\": \"failed\"\n                },\n                {\n                  \"when\": {\n                    \"$in\": [\n                      {\n                        \"$lower\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"response.status\"\n                            },\n                            {\n                              \"$ref\": \"response.state\"\n                            },\n                            {\n                              \"$ref\": \"response.task_status\"\n                            },\n                            {\n                              \"$ref\": \"response.data.status\"\n                            },\n                            {\n                              \"$ref\": \"response.output.task_status\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      },\n                      [\n                        \"cancelled\",\n                        \"canceled\"\n                      ]\n                    ]\n                  },\n                  \"then\": \"cancelled\"\n                },\n                {\n                  \"when\": {\n                    \"$in\": [\n                      {\n                        \"$lower\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"response.status\"\n                            },\n                            {\n                              \"$ref\": \"response.state\"\n                            },\n                            {\n                              \"$ref\": \"response.task_status\"\n                            },\n                            {\n                              \"$ref\": \"response.data.status\"\n                            },\n                            {\n                              \"$ref\": \"response.output.task_status\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      },\n                      [\n                        \"running\",\n                        \"processing\",\n                        \"in_progress\",\n                        \"generating\"\n                      ]\n                    ]\n                  },\n                  \"then\": \"processing\"\n                }\n              ],\n              \"default\": \"pending\"\n            }\n          },\n          \"message\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.error.message\"\n              },\n              {\n                \"$ref\": \"response.message\"\n              },\n              {\n                \"$ref\": \"response.detail\"\n              },\n              {\n                \"$ref\": \"response.error\"\n              }\n            ]\n          },\n          \"videos\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.content.video_url\"\n              },\n              {\n                \"$ref\": \"response.video_url\"\n              },\n              {\n                \"$ref\": \"response.output.video_url\"\n              },\n              {\n                \"$ref\": \"response.data.video_url\"\n              },\n              {\n                \"$ref\": \"response.result.video_url\"\n              },\n              {\n                \"$map\": {\n                  \"from\": {\n                    \"$filter\": {\n                      \"from\": {\n                        \"$coalesce\": [\n                          {\n                            \"$ref\": \"response.artifacts\"\n                          },\n                          {\n                            \"$ref\": \"response.data.artifacts\"\n                          },\n                          {\n                            \"$ref\": \"response.output.artifacts\"\n                          },\n                          {\n                            \"$ref\": \"response.outputs\"\n                          },\n                          {\n                            \"$ref\": \"response.videos\"\n                          },\n                          []\n                        ]\n                      },\n                      \"as\": \"artifact\",\n                      \"where\": {\n                        \"$in\": [\n                          {\n                            \"$lower\": {\n                              \"$ref\": \"artifact.type\"\n                            }\n                          },\n                          [\n                            \"video\",\n                            \"video_url\",\n                            \"mp4\",\n                            \"mov\"\n                          ]\n                        ]\n                      }\n                    }\n                  },\n                  \"as\": \"artifact\",\n                  \"in\": {\n                    \"$ref\": \"artifact.url\"\n                  }\n                }\n              },\n              {\n                \"$coalesce\": [\n                  {\n                    \"$ref\": \"response.artifacts\"\n                  },\n                  {\n                    \"$ref\": \"response.data.artifacts\"\n                  },\n                  {\n                    \"$ref\": \"response.output.artifacts\"\n                  },\n                  {\n                    \"$ref\": \"response.outputs\"\n                  },\n                  {\n                    \"$ref\": \"response.videos\"\n                  }\n                ]\n              }\n            ]\n          },\n          \"images\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.content.last_frame_url\"\n              },\n              {\n                \"$ref\": \"response.last_frame_url\"\n              },\n              {\n                \"$ref\": \"response.output.last_frame_url\"\n              },\n              {\n                \"$ref\": \"response.data.last_frame_url\"\n              },\n              {\n                \"$map\": {\n                  \"from\": {\n                    \"$filter\": {\n                      \"from\": {\n                        \"$coalesce\": [\n                          {\n                            \"$ref\": \"response.artifacts\"\n                          },\n                          {\n                            \"$ref\": \"response.data.artifacts\"\n                          },\n                          {\n                            \"$ref\": \"response.output.artifacts\"\n                          },\n                          {\n                            \"$ref\": \"response.outputs\"\n                          },\n                          []\n                        ]\n                      },\n                      \"as\": \"artifact\",\n                      \"where\": {\n                        \"$in\": [\n                          {\n                            \"$lower\": {\n                              \"$ref\": \"artifact.type\"\n                            }\n                          },\n                          [\n                            \"image\",\n                            \"image_url\",\n                            \"last_frame\",\n                            \"png\",\n                            \"jpg\",\n                            \"jpeg\",\n                            \"webp\"\n                          ]\n                        ]\n                      }\n                    }\n                  },\n                  \"as\": \"artifact\",\n                  \"in\": {\n                    \"$ref\": \"artifact.url\"\n                  }\n                }\n              }\n            ]\n          },\n          \"usage\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.usage\"\n              },\n              {\n                \"$ref\": \"response.data.usage\"\n              }\n            ]\n          },\n          \"errorPaths\": [\n            \"error.code\",\n            \"code\",\n            \"error.type\"\n          ],\n          \"messagePaths\": [\n            \"error.message\",\n            \"message\",\n            \"detail\"\n          ],\n          \"resultKind\": \"video\",\n          \"resultEphemeral\": true\n        }\n      }\n    ]\n  },\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\"\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n"
+}
