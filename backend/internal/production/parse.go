@@ -190,26 +190,6 @@ type ScriptShot struct {
 // MaxScriptShots 是单集镜头数上限；长集（如 10 分钟）按 3 秒一镜也在范围内。
 const MaxScriptShots = 240
 
-var ErrNoJSON = errors.New("模型没有返回可解析的 JSON")
-
-// ExtractJSONObject 容忍模型在 JSON 前后附带代码块或说明文字。
-func ExtractJSONObject(raw string) (string, error) {
-	text := strings.TrimSpace(raw)
-	text = strings.TrimPrefix(text, "```json")
-	text = strings.TrimPrefix(text, "```")
-	text = strings.TrimSuffix(text, "```")
-	start := strings.Index(text, "{")
-	end := strings.LastIndex(text, "}")
-	if start < 0 || end <= start {
-		return "", ErrNoJSON
-	}
-	candidate := text[start : end+1]
-	if !json.Valid([]byte(candidate)) {
-		return "", ErrNoJSON
-	}
-	return candidate, nil
-}
-
 func ParseBible(raw string) (Bible, error) {
 	bible, err := parseBibleDocument(raw)
 	if err != nil {
@@ -401,7 +381,12 @@ func ParseScript(raw string) ([]ScriptShot, error) {
 		Shots []ScriptShot `json:"shots"`
 	}
 	if err := json.Unmarshal([]byte(text), &payload); err != nil {
-		return nil, err
+		// 模型偶尔直接返回镜头数组，没有外层对象；同一份镜头表照样可用。
+		var shots []ScriptShot
+		if !strings.HasPrefix(strings.TrimSpace(text), "[") || json.Unmarshal([]byte(text), &shots) != nil {
+			return nil, err
+		}
+		payload.Shots = shots
 	}
 	return normalizeScriptShots(payload.Shots)
 }

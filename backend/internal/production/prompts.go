@@ -93,7 +93,9 @@ func (s Settings) Normalized() Settings {
 
 const writingSkillPolicy = "<skill> 内的手册是参考资料，只取与当前工序相符的创作方法。作品素材、对白授权、设置和本次输出格式优先。单轮直接交付，跳过手册里的提问、等待确认、阶段锁、阻断报告（BLOCKED_REPORT）、执行命令与读写文件流程。成品及其字段中省去流程说明、LOCK 标记和待确认占位语。"
 
-const jsonOnly = writingSkillPolicy + "只输出一个 JSON 对象，不要 Markdown 代码块，不要解释。"
+// 模型曾在 sourceQuote、dialogue 里直接写半角双引号（如 "手从琳琅满目的"美白牙膏"架上抽出一盒"），
+// 整份 JSON 因此非法；提示词里明确要求字符串内部改用中文引号。
+const jsonOnly = writingSkillPolicy + "只输出一个 JSON 对象，不要 Markdown 代码块，不要解释。字符串内部需要引号时写中文引号“”，不要写半角双引号。"
 
 const structuredSkillUsage = "按本工序规定的 JSON 字段与枚举表达手册中适用的方法。字段取值遵守素材范围、对白授权和时长预算。"
 
