@@ -176,18 +176,10 @@
     font-size: var(--fs-caption);
 }
 
-:root[data-skin="hongweiyu"] .creation-launchpad .creation-history-entry {
-    position: absolute;
-    top: 0;
-    right: 0;
-}
-
-@media (max-width: 900px) {
-    :root[data-skin="hongweiyu"] .creation-launchpad .creation-history-entry {
-        position: static;
-        margin-top: var(--space-2);
-    }
-}
+/* 历史入口已由上游挪进 CreationModeCard 的 headerAction（卡片右上角）。
+   这里原本用 absolute 把它钉在 .creation-launchpad 的右上角；上游换槽位后这条规则仍然命中
+   卡片内的入口，而 .creation-start-heading 并没有定位，入口就相对整页逃出卡片、贴到右上角。
+   位置交给卡片自身的 .creation-mode-top-action 布局，不再覆盖。 */
 
 /* 推荐卡：卡片面 + 细描边。上游对 .suggest-card 下过 transparent !important，
    这里必须同样带 !important 才能落色；anan 之外的卡片（灵感大厅）由皮肤令牌负责。 */
