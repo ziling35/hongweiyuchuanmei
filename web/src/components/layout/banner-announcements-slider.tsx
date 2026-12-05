@@ -92,11 +92,12 @@ export function BannerAnnouncementsSlider() {
     const currentBanner = banners[currentIndex % banners.length];
 
     // 底色来自这条通知自己的配置（类型色 / 自定义纯色 / 预设渐变）：加过渡让条目轮播时平滑换色，与标题动画节奏一致。
-    // z-10 不是装饰：hongweiyu 皮肤的 .hwy-backdrop（position: fixed / z-index: -1 的网格画布）
-    // 挂在舞台子树里，被父级堆叠上下文困住后会画到通知条上面，把左/右两端刷成一块「纯色」。
-    // 通知条属于顶栏 chrome，必须压在页面装饰之上。
+    // z-30 不是装饰：hongweiyu 皮肤的 .hwy-backdrop（position: fixed / z-index: -1 的网格画布）
+    // 被 .creation-home 的 isolation 困在自己的层叠上下文里，而它所在的 .workspace-route-container 也是 z-10。
+    // 两者在同一层打平时由 DOM 顺序决定，内容区更靠后，画布就会盖住通知条，把侧栏右侧整片刷白，
+    // 反过来看就像左端压了一块深色。因此通知条要比顶栏（z-20）再高一档。
     return (
-        <div ref={barRef} className="relative z-10 flex min-h-10 w-full shrink-0 items-center justify-center px-4 py-2 text-white transition-colors duration-200 ease-out" style={bannerAnnouncementBarStyle(currentBanner)}>
+        <div ref={barRef} className="relative z-30 flex min-h-10 w-full shrink-0 items-center justify-center px-4 py-2 text-white transition-colors duration-200 ease-out" style={bannerAnnouncementBarStyle(currentBanner)}>
             <button
                 type="button"
                 onClick={handleClick}

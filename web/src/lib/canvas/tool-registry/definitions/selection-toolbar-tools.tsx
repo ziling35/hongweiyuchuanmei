@@ -13,6 +13,7 @@ import {
     Columns2,
     Combine,
     FolderTree,
+    Grid2X2,
     Grid3X3,
     LayoutTemplate,
     Link2,
@@ -21,6 +22,7 @@ import {
     Workflow,
 } from "lucide-react";
 
+import { translate } from "@/i18n";
 import { registerToolbarTools, type ToolDefinition } from "@/lib/canvas/tool-registry";
 
 export const selectionToolbarTools: ToolDefinition[] = [
@@ -135,6 +137,17 @@ export const selectionToolbarTools: ToolDefinition[] = [
         defaultOrder: 150,
         applicable: (ctx) => Boolean(ctx.handlers.onCompareImages),
         run: (ctx) => ctx.handlers.onCompareImages?.(),
+    },
+    {
+        id: "selection-create-image-collage",
+        toolbar: "selection",
+        category: "selection",
+        label: () => translate("canvasPage.imageCollage.title"),
+        icon: <Grid2X2 />,
+        defaultVisible: true,
+        defaultOrder: 155,
+        applicable: (ctx) => Boolean(ctx.handlers.onCreateImageCollage),
+        run: (ctx) => ctx.handlers.onCreateImageCollage?.(),
     },
 ];
 

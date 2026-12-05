@@ -67,6 +67,7 @@ export type ToolbarHandlers = {
     /** 把选中的多张图片批量改到同一尺寸口径；没提供时入口自动隐藏。 */
     onBatchResizeImages?: () => void;
     onCompareImages?: () => void;
+    onCreateImageCollage?: () => void;
     onSendSelectionToAgent: () => void;
     // 节点悬停工具栏——节点操作（均接收当前节点）
     onNodeInfo: (node: CanvasNodeData) => void;
