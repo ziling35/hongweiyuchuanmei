@@ -2,11 +2,9 @@ package app
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"os"
 	"testing"
-	"time"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -33,7 +31,7 @@ func TestCloudAgentVideoFramesPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = adminSQL.Close() })
-	schema := fmt.Sprintf("agent_video_frames_%d", time.Now().UnixNano())
+	schema := newTestPostgresSchemaName("agent_video_frames")
 	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
 		t.Fatal(err)
 	}

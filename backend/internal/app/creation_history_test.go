@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
@@ -98,7 +97,7 @@ func TestCreationHistoryPostgresConcurrency(t *testing.T) {
 	}
 	baseSQL, _ := base.DB()
 	t.Cleanup(func() { _ = baseSQL.Close() })
-	schema := fmt.Sprintf("conversation_sync_%d", time.Now().UnixNano())
+	schema := newTestPostgresSchemaName("conversation_sync")
 	if err := base.Exec("CREATE SCHEMA " + schema).Error; err != nil {
 		t.Fatal(err)
 	}

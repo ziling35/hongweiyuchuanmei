@@ -1,12 +1,10 @@
 package app
 
 import (
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
@@ -33,7 +31,7 @@ func agentPermissionsDB(t *testing.T) *gorm.DB {
 			t.Fatal(sqlErr)
 		}
 		t.Cleanup(func() { _ = adminSQL.Close() })
-		schema := fmt.Sprintf("agent_permissions_%d", time.Now().UnixNano())
+		schema := newTestPostgresSchemaName("agent_permissions")
 		if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
 			t.Fatal(err)
 		}
