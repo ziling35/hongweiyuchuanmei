@@ -20,7 +20,7 @@
 | `custom-plugins/<id>.yingce-plugin` | 打包产物，就是导入时上传的文件 |
 | `custom-plugins/build.mjs` | 打包脚本（刷新文档 + 生成 zip + 打印 sha256） |
 
-当前自建插件：`kunrou-images`、`lumlum-video`、`volcengine-ark-seedream-suite`、`minimax-h3-local`、`volcengine-ark-seedance-25`（原内置官方包降级而来，ID 不变，便于沿用既有渠道与默认能力配置）、`chinadatapay-wan3-video`（tp-api 网关的 Wan 3.0）。
+当前自建插件：`kunrou-images`、`lumlum-video`、`volcengine-ark-seedream-suite`、`minimax-h3-local`、`volcengine-ark-seedance-25`（原内置官方包降级而来，ID 不变，便于沿用既有渠道与默认能力配置）、`chinadatapay-wan3-video`（tp-api 网关的 Wan 3.0）、`byy-h3`（BYY 的 H3 兼容接口，官方 H3 v2 协议）、`tack2ai-h3`（源点动力网关的 MiniMax H3，TD 原生协议 `td.video.v1`）。
 
 ## 改完怎么发布
 

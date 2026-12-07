@@ -1,0 +1,941 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "tack2ai-h3",
+  "name": "源点动力 MiniMax H3 视频",
+  "version": "1.0.0",
+  "author": "影策",
+  "description": "源点动力（ai.tack2ai.cn）MiniMax H3 的 td.video.v1 视频协议插件：POST /videos 提交（带 X-TD-Contract: td.video.v1 与幂等键）、GET /videos/{id} 轮询、GET /videos/{id}/content 取成片。按首尾帧、单图生视频、多模态参考自动推导 mode，素材以公网 URL 直接下发。",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "源点动力 API Key",
+        "required": true,
+        "description": "在源点动力控制台「API 令牌」页面创建的密钥（sk-...），以 Bearer 方式发送。Base URL 默认 https://ai.tack2ai.cn/v1；换网关时只改主机名，插件声明的 /videos、/videos/{id}、/videos/{id}/content 路径不变。"
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "tack2ai-h3",
+        "label": "源点动力 MiniMax H3 视频",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://ai.tack2ai.cn/v1",
+        "requiresPublicMediaUrls": true,
+        "idempotentCreate": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "源点动力文档给出的模型标识为 `minimax h3`（含空格，严格区分大小写，按其「模型参数」页允许值原样填写）；换了渠道别名时按该渠道实际可调用的模型标识填写，插件原样下发。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "视频画面与运镜提示词，1–7000 字符。上游把 prompt 列为必填，文生视频、图生视频、首尾帧和多参考模式都要写提示词。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.media[type=first_frame|last_frame|reference_image]",
+            "description": "最多 9 张、单张 ≤ 50 MiB。role 为 first_frame / last_frame 时作为首帧/尾帧下发，其他 role（含空）统一按 reference_image 下发。首尾帧必须成对且不能与参考图、参考视频、参考音频混用。素材必须是源点动力可直接抓取的公网 HTTPS URL。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.media[type=reference_video]",
+            "description": "最多 3 段参考视频，统一按 reference_video 下发；单段 2–15 秒且累计 ≤ 15 秒，带参考视频即进入 multi_ref 模式。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.media[type=reference_audio]",
+            "description": "最多 3 条参考音频，统一按 reference_audio 下发；单段 2–15 秒且累计 ≤ 15 秒，带参考音频即进入 multi_ref 模式。"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "required": false,
+            "mapping": "duration",
+            "description": "成片秒数 4–15；未配置时下发上游默认的 5 秒。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "ratio",
+            "values": [
+              "adaptive",
+              "21:9",
+              "16:9",
+              "4:3",
+              "1:1",
+              "3:4",
+              "9:16"
+            ],
+            "description": "输出画面比例；未配置时下发 adaptive。首帧/首尾帧任务建议留 adaptive，按输入图自身比例出片。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "values": [
+              "480p",
+              "768p",
+              "1080p",
+              "2k"
+            ],
+            "description": "输出清晰度档位 480P / 768P / 1080P / 2K；上游按大写档位字面值校验，插件发送前统一转大写。未配置时下发 768P（上游默认）。"
+          },
+          {
+            "name": "watermark",
+            "type": "boolean",
+            "required": false,
+            "mapping": "parameters.aigc_watermark",
+            "description": "是否添加 AIGC 水印，上游默认 false。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "parameters.* / 请求体合并",
+            "description": "命名空间 tack2ai-h3：context_ir_enabled（布尔，透传上游同名参数）、parameters（对象合并进 parameters，后写覆盖先写）、body（对象原样合并进请求体顶层，用来透传后续新增字段）。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.prompt"
+                        },
+                        ""
+                      ]
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "MiniMax H3 必须填写提示词：上游把 prompt 列为必填，文生视频和纯参考素材生成都要写"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.prompt"
+                        },
+                        ""
+                      ]
+                    }
+                  }
+                },
+                7000
+              ]
+            },
+            "message": "MiniMax H3 的提示词最长 7000 字符"
+          },
+          {
+            "assert": {
+              "$and": [
+                {
+                  "$lte": [
+                    {
+                      "$len": {
+                        "$ref": "request.images"
+                      }
+                    },
+                    9
+                  ]
+                },
+                {
+                  "$lte": [
+                    {
+                      "$len": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    3
+                  ]
+                },
+                {
+                  "$lte": [
+                    {
+                      "$len": {
+                        "$ref": "request.audios"
+                      }
+                    },
+                    3
+                  ]
+                },
+                {
+                  "$lte": [
+                    {
+                      "$ref": "bindings.mediaCount"
+                    },
+                    12
+                  ]
+                }
+              ]
+            },
+            "message": "MiniMax H3 的素材上限是参考图 9 张、参考视频 3 段、参考音频 3 条，合计不超过 12 条"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$ref": "bindings.frameCount"
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.firstFrameCount"
+                        },
+                        1
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.lastFrameCount"
+                        },
+                        1
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.referenceImageCount"
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$not": {
+                        "$ref": "bindings.hasVideo"
+                      }
+                    },
+                    {
+                      "$not": {
+                        "$ref": "bindings.hasAudio"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "首尾帧模式必须正好一张首帧（first_frame）加一张尾帧（last_frame），且不能与参考图、参考视频、参考音频混用；只给一张开场图请把 role 设为 reference_image 走单图生视频"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        4
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        15
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "MiniMax H3 的成片时长必须是 4–15 秒，未配置时按上游默认 5 秒"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.aspectRatio"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$lower": {
+                        "$ref": "request.aspectRatio"
+                      }
+                    },
+                    [
+                      "adaptive",
+                      "21:9",
+                      "16:9",
+                      "4:3",
+                      "1:1",
+                      "3:4",
+                      "9:16"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "MiniMax H3 只支持 adaptive、21:9、16:9、4:3、1:1、3:4、9:16 画面比例"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.resolution"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$lower": {
+                        "$ref": "request.resolution"
+                      }
+                    },
+                    [
+                      "480p",
+                      "768p",
+                      "1080p",
+                      "2k"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "MiniMax H3 只支持 480P、768P、1080P、2K 清晰度档位"
+          }
+        ],
+        "requestBindings": [
+          {
+            "name": "firstFrameCount",
+            "value": {
+              "$len": {
+                "$filter": {
+                  "from": {
+                    "$ref": "request.images"
+                  },
+                  "as": "media",
+                  "where": {
+                    "$eq": [
+                      {
+                        "$ref": "media.role"
+                      },
+                      "first_frame"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "lastFrameCount",
+            "value": {
+              "$len": {
+                "$filter": {
+                  "from": {
+                    "$ref": "request.images"
+                  },
+                  "as": "media",
+                  "where": {
+                    "$eq": [
+                      {
+                        "$ref": "media.role"
+                      },
+                      "last_frame"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "frameCount",
+            "value": {
+              "$add": [
+                {
+                  "$ref": "bindings.firstFrameCount"
+                },
+                {
+                  "$ref": "bindings.lastFrameCount"
+                }
+              ]
+            }
+          },
+          {
+            "name": "referenceImageCount",
+            "value": {
+              "$len": {
+                "$filter": {
+                  "from": {
+                    "$ref": "request.images"
+                  },
+                  "as": "media",
+                  "where": {
+                    "$not": {
+                      "$in": [
+                        {
+                          "$ref": "media.role"
+                        },
+                        [
+                          "first_frame",
+                          "last_frame"
+                        ]
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "hasVideo",
+            "value": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$ref": "request.videos"
+                  }
+                },
+                0
+              ]
+            }
+          },
+          {
+            "name": "hasAudio",
+            "value": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$ref": "request.audios"
+                  }
+                },
+                0
+              ]
+            }
+          },
+          {
+            "name": "mediaCount",
+            "value": {
+              "$len": {
+                "$ref": "request.inputs"
+              }
+            }
+          },
+          {
+            "name": "mode",
+            "value": {
+              "$switch": {
+                "cases": [
+                  {
+                    "when": {
+                      "$gt": [
+                        {
+                          "$ref": "bindings.frameCount"
+                        },
+                        0
+                      ]
+                    },
+                    "then": "first_last_frame"
+                  },
+                  {
+                    "when": {
+                      "$or": [
+                        {
+                          "$ref": "bindings.hasVideo"
+                        },
+                        {
+                          "$ref": "bindings.hasAudio"
+                        }
+                      ]
+                    },
+                    "then": "multi_ref"
+                  },
+                  {
+                    "when": {
+                      "$gt": [
+                        {
+                          "$ref": "bindings.referenceImageCount"
+                        },
+                        1
+                      ]
+                    },
+                    "then": "multi_ref"
+                  },
+                  {
+                    "when": {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.referenceImageCount"
+                        },
+                        1
+                      ]
+                    },
+                    "then": "image_to_video"
+                  }
+                ],
+                "default": "text_to_video"
+              }
+            }
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/videos",
+          "contentType": "application/json",
+          "headers": {
+            "X-TD-Contract": "td.video.v1",
+            "Idempotency-Key": {
+              "$ref": "request.extra.idempotencyKey"
+            }
+          },
+          "body": {
+            "$merge": [
+              {
+                "model": {
+                  "$ref": "request.model"
+                },
+                "prompt": {
+                  "$trim": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.prompt"
+                      },
+                      ""
+                    ]
+                  }
+                },
+                "mode": {
+                  "$ref": "bindings.mode"
+                },
+                "duration": {
+                  "$if": {
+                    "condition": {
+                      "$gt": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        0
+                      ]
+                    },
+                    "then": {
+                      "$ref": "request.duration"
+                    },
+                    "else": 5
+                  }
+                },
+                "ratio": {
+                  "$coalesce": [
+                    {
+                      "$trim": {
+                        "$ref": "request.aspectRatio"
+                      }
+                    },
+                    "adaptive"
+                  ]
+                },
+                "resolution": {
+                  "$upper": {
+                    "$coalesce": [
+                      {
+                        "$trim": {
+                          "$ref": "request.resolution"
+                        }
+                      },
+                      "768p"
+                    ]
+                  }
+                },
+                "parameters": {
+                  "$merge": [
+                    {
+                      "aigc_watermark": {
+                        "$ref": "request.watermark"
+                      },
+                      "context_ir_enabled": {
+                        "$omitEmpty": {
+                          "$ref": "request.providerOptions.tack2ai-h3.context_ir_enabled"
+                        }
+                      }
+                    },
+                    {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.tack2ai-h3.parameters"
+                        },
+                        {}
+                      ]
+                    }
+                  ]
+                },
+                "input": {
+                  "$omitEmpty": {
+                    "media": {
+                      "$omitEmpty": {
+                        "$concatArrays": [
+                          {
+                            "$map": {
+                              "from": {
+                                "$sortByOrder": {
+                                  "$ref": "request.images"
+                                }
+                              },
+                              "as": "media",
+                              "in": {
+                                "type": {
+                                  "$switch": {
+                                    "cases": [
+                                      {
+                                        "when": {
+                                          "$in": [
+                                            {
+                                              "$ref": "media.role"
+                                            },
+                                            [
+                                              "first_frame",
+                                              "last_frame"
+                                            ]
+                                          ]
+                                        },
+                                        "then": {
+                                          "$ref": "media.role"
+                                        }
+                                      }
+                                    ],
+                                    "default": "reference_image"
+                                  }
+                                },
+                                "url": {
+                                  "$ref": "media.value"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "$map": {
+                              "from": {
+                                "$sortByOrder": {
+                                  "$ref": "request.videos"
+                                }
+                              },
+                              "as": "media",
+                              "in": {
+                                "type": "reference_video",
+                                "url": {
+                                  "$ref": "media.value"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "$map": {
+                              "from": {
+                                "$sortByOrder": {
+                                  "$ref": "request.audios"
+                                }
+                              },
+                              "as": "media",
+                              "in": {
+                                "type": "reference_audio",
+                                "url": {
+                                  "$ref": "media.value"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.tack2ai-h3.body"
+                  },
+                  {}
+                ]
+              }
+            ]
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/videos/{{taskId}}",
+          "intervalSeconds": 10,
+          "headers": {
+            "X-TD-Contract": "td.video.v1"
+          }
+        },
+        "result": {
+          "method": "GET",
+          "path": "/videos/{{taskId}}/content",
+          "headers": {
+            "Accept": "video/mp4"
+          }
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.data.id"
+              },
+              {
+                "$ref": "response.data.task_id"
+              },
+              {
+                "$ref": "response.output.task_id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$switch": {
+              "cases": [
+                {
+                  "when": {
+                    "$in": [
+                      {
+                        "$lower": {
+                          "$coalesce": [
+                            {
+                              "$ref": "response.status"
+                            },
+                            {
+                              "$ref": "response.state"
+                            },
+                            {
+                              "$ref": "response.task_status"
+                            },
+                            {
+                              "$ref": "response.data.status"
+                            },
+                            ""
+                          ]
+                        }
+                      },
+                      [
+                        "succeeded",
+                        "success",
+                        "completed",
+                        "complete",
+                        "done",
+                        "finished"
+                      ]
+                    ]
+                  },
+                  "then": "succeeded"
+                },
+                {
+                  "when": {
+                    "$in": [
+                      {
+                        "$lower": {
+                          "$coalesce": [
+                            {
+                              "$ref": "response.status"
+                            },
+                            {
+                              "$ref": "response.state"
+                            },
+                            {
+                              "$ref": "response.task_status"
+                            },
+                            {
+                              "$ref": "response.data.status"
+                            },
+                            ""
+                          ]
+                        }
+                      },
+                      [
+                        "failed",
+                        "failure",
+                        "error",
+                        "expired",
+                        "timeout"
+                      ]
+                    ]
+                  },
+                  "then": "failed"
+                },
+                {
+                  "when": {
+                    "$in": [
+                      {
+                        "$lower": {
+                          "$coalesce": [
+                            {
+                              "$ref": "response.status"
+                            },
+                            {
+                              "$ref": "response.state"
+                            },
+                            {
+                              "$ref": "response.task_status"
+                            },
+                            {
+                              "$ref": "response.data.status"
+                            },
+                            ""
+                          ]
+                        }
+                      },
+                      [
+                        "cancelled",
+                        "canceled"
+                      ]
+                    ]
+                  },
+                  "then": "cancelled"
+                },
+                {
+                  "when": {
+                    "$in": [
+                      {
+                        "$lower": {
+                          "$coalesce": [
+                            {
+                              "$ref": "response.status"
+                            },
+                            {
+                              "$ref": "response.state"
+                            },
+                            {
+                              "$ref": "response.task_status"
+                            },
+                            {
+                              "$ref": "response.data.status"
+                            },
+                            ""
+                          ]
+                        }
+                      },
+                      [
+                        "running",
+                        "processing",
+                        "in_progress",
+                        "generating"
+                      ]
+                    ]
+                  },
+                  "then": "processing"
+                }
+              ],
+              "default": "pending"
+            }
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.detail"
+              },
+              {
+                "$ref": "response.error"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$ref": "response.content.video_url"
+              },
+              {
+                "$ref": "response.video_url"
+              },
+              {
+                "$ref": "response.output.video_url"
+              },
+              {
+                "$ref": "response.data.video_url"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code",
+            "error.type",
+            "code"
+          ],
+          "messagePaths": [
+            "error.message",
+            "message",
+            "detail"
+          ],
+          "resultKind": "video",
+          "resultEphemeral": true
+        }
+      }
+    ]
+  },
+  "documentation": "# 源点动力 MiniMax H3 视频（ai.tack2ai.cn）\n\n接入 [源点动力](https://ai.tack2ai.cn) 网关 **MiniMax H3** 的 **TD 原生协议**（`td.video.v1`）的声明式协议插件。影策后端按 TD 结构提交任务并轮询，成片从 `/content` 接口按二进制流下载落库。\n\n```\n影策后端 ──POST /v1/videos（X-TD-Contract: td.video.v1）──▶ 源点动力\n   ▲                                                        │\n   ├──GET /v1/videos/{id}───────────────────────────────────┘ 轮询 status → completed\n   └──GET /v1/videos/{id}/content ──▶ mp4 二进制流或 302 签名直链\n```\n\n## 导入与配置\n\n1. 后台 → 插件 → 导入插件 → 上传 `custom-plugins/tack2ai-h3.yingce-plugin`。导入后不需要重启后端。\n2. 渠道管理 → 新建渠道：接口选本插件，Base URL 填 `https://ai.tack2ai.cn/v1`（插件已内置该默认值），API Key 填控制台「API 令牌」里创建的 `sk-...` 密钥。\n3. 模型名照抄上游允许值：`minimax h3`（**含空格、区分大小写**）。插件不做型号别名映射，填什么就下发什么。\n4. 每个模型在渠道里配置能力与价格档（清晰度 / 画幅 / 时长 / 模式）；价格档必须显式覆盖（免费也要填 0），否则用户侧不出现对应选项。\n\n## 模式自动推导\n\n上游要求显式传 `mode`，且每种模式的素材种类互斥。插件按实际素材推导，不需要用户手选：\n\n| 素材情况 | 推导 `mode` | 说明 |\n| --- | --- | --- |\n| 有 `first_frame` 或 `last_frame` | `first_last_frame` | 必须正好一张首帧 + 一张尾帧，且不带其他素材，否则插件在提交前报错 |\n| 有参考视频或参考音频 | `multi_ref` | 全模态参考 |\n| 参考图 ≥ 2 张 | `multi_ref` | 多图参考 |\n| 参考图正好 1 张 | `image_to_video` | 图生视频 |\n| 无素材 | `text_to_video` | 文生视频，请求里不带 `input` |\n\n## 参数映射\n\n| 统一字段 | 上游位置 | 说明 |\n| --- | --- | --- |\n| `model` | `model` | 档位原样发送，缺省 `minimax h3` |\n| `prompt` | `prompt` | 必填，1–7000 字符；空值在宿主侧直接拦下 |\n| `images` | `input.media[].{type,url}` | 按 order 排序，role 取 `first_frame` / `last_frame`，其他 role 统一 `reference_image`；最多 9 张、单张 ≤ 50 MiB |\n| `videos` | `input.media[type=reference_video]` | 参考视频最多 3 段，单段 2–15 秒、累计 ≤ 15 秒 |\n| `audios` | `input.media[].type=reference_audio` | 参考音频最多 3 条，单段 2–15 秒、累计 ≤ 15 秒 |\n| `duration` | `duration` | 整数秒 4–15，未设置时发 5（上游默认） |\n| `aspectRatio` | `ratio` | 16:9 / 1:1 / 21:9 / 3:4 / 4:3 / 9:16 / adaptive（默认） |\n| `resolution` | `resolution` | 480P / 768P（默认）/ 1080P / 2K，发送前统一转大写 |\n| `watermark` | `parameters.aigc_watermark` | 默认 false |\n\n`providerOptions` 命名空间是 `tack2ai-h3`：\n\n```json\n{ \"providerOptions\": { \"tack2ai-h3\": { \"context_ir_enabled\": true } } }\n```\n\n| 键 | 上游位置 | 说明 |\n| --- | --- | --- |\n| `context_ir_enabled` | `parameters.context_ir_enabled` | 布尔，未设置时不下发（上游默认 false） |\n| `parameters` | `parameters.*` | 对象合并进 `parameters`，后写覆盖先写 |\n| `body` | 顶层请求体 | 对象原样合并进请求体顶层，用来透传后续新增字段 |\n\n## 模型约束\n\n| 限制项 | 上游规格 |\n| --- | --- |\n| 提示词 | 1–7000 字符，**必填** |\n| 参考素材 | 参考图 ≤ 9、参考视频 ≤ 3、参考音频 ≤ 3，合计 ≤ 12 |\n| 各模式素材要求 | 文生视频不传素材；图生视频 1 张图；首尾帧 2 张图；多参考 ≥ 1 个素材 |\n| 输出时长 | 4–15 秒 |\n| 清晰度 / 画幅 | 1080P / 2K / 480P / 768P；16:9 / 1:1 / 21:9 / 3:4 / 4:3 / 9:16 / adaptive |\n| 素材格式 | 图片 PNG / JPG / WEBP / BMP（≤ 50 MiB）；视频 MP4 / MOV；音频 MP3 / WAV / M4A |\n\n素材必须是**公网 HTTPS** 地址，由源点动力抓取并校验。插件声明 `requiresPublicMediaUrls`，宿主没有配置服务器访问地址时会明确报错，不回退 base64。\n\n## 结果交付\n\n- `status` 变 `completed` 后插件调用 `GET /videos/{id}/content`；上游可能直接返回 MP4 流，也可能 `302` 跳到对象存储临时签名链接，宿主下载时按跨站规则丢带 `Authorization`。\n- 成片按临时地址处理（`resultEphemeral`），由宿主立即下载并持久化。\n- 创建请求带 `Idempotency-Key`（宿主幂等键，UUID）并声明 `idempotentCreate`：网络超时或断线时宿主用同一幂等键与原请求体重试，不会重复建单计费。已有任务 ID 时只查询状态，不重新提交。\n\n## 错误码\n\n| HTTP | 上游 code | 场景 |\n| --- | --- | --- |\n| 400 | `invalid_request` | 字段不合法、素材不符合要求、素材地址不可抓取 |\n| 401 | `unauthorized` | API Key 缺失、无效或已禁用 |\n| 403 | `forbidden` | 余额不足或无该模型访问权限 |\n| 404 | `not_found` | 模型、任务或资源不存在 |\n| 413 | `payload_too_large` | 上传文件或请求体超限 |\n| 429 | `rate_limited` | 频率或并发达到上限，按 `Retry-After` 退避 |\n| 502 / 503 / 504 | `gateway_error` / `service_busy` / `gateway_timeout` | 生成链路异常或负载保护；504 请先查询原任务状态，避免重复提交计费 |\n\n上游错误体为 `{ \"error\": { \"code\", \"message\", \"type\", \"param\", \"request_id\" } }`，插件按 `error.message` 原样透出，排障时请附 `request_id` 或任务 ID。\n\n## 打包\n\n```bash\n# 在仓库根目录\nnode custom-plugins/build.mjs tack2ai-h3\n```\n\n脚本先把 README 与 `docs/interface.md` 的 manifest 契约写回 `manifest.json`，再生成 `custom-plugins/tack2ai-h3.yingce-plugin` 并打印 sha256。改了包内任何文件都要提升 `manifest.json` 的 `version`，否则导入会被摘要校验拒绝。\n\n---\n\n# 源点动力 MiniMax H3 接口字段\n\n## 协议身份\n\n- 插件 ID：`tack2ai-h3`。\n- Provider ID：`tack2ai-h3`，能力 `video`，作用域：系统渠道、用户自定义渠道、画布、创作页、Agent。\n- 默认 Base URL：`https://ai.tack2ai.cn/v1`。\n- 鉴权驱动：`bearer`，字段 `apiKey`，请求头 `Authorization: Bearer <API_KEY>`。\n- 协议头：创建与查询固定带 `X-TD-Contract: td.video.v1`。\n- 创建：`POST /videos`（`application/json`），另带 `Idempotency-Key`（宿主幂等键）。\n- 查询：`GET /videos/{{taskId}}`。\n- 结果：`GET /videos/{{taskId}}/content`，返回 MP4 二进制流或 `302` 跳到对象存储临时签名链接；宿主只做一次下载，不解析 JSON 清单。\n- 关键声明：`requiresPublicMediaUrls: true`、`idempotentCreate: true`、`resultKind: video`、`resultEphemeral: true`、`intervalSeconds: 10`。\n\n## 配置字段\n\n| 字段 | 类型 | 必填 | 含义 |\n| --- | --- | --- | --- |\n| `apiKey` | secret | 是 | 源点动力 API Key（`sk-...`），需具备 MiniMax H3 调用权限且账户有余额 |\n\n## Base URL 拼接\n\n插件声明的是相对路径 `/videos`、`/videos/{{taskId}}`、`/videos/{{taskId}}/content`，由宿主按渠道 Base URL 拼接：\n\n- Base URL 写 `https://ai.tack2ai.cn/v1`（默认）：`/v1` 已是宿主已知版本前缀，请求路径原样接上，得到 `https://ai.tack2ai.cn/v1/videos`。\n- Base URL 写 `https://ai.tack2ai.cn`：宿主补默认前缀 `/v1`，结果同上。\n- 换网关只改主机名，路径不用动。\n\n## 统一字段映射\n\n| 统一字段 | 类型 | 必填 | 上游映射 | 说明 |\n| --- | --- | --- | --- | --- |\n| `model` | string | 是 | `model` | 原样下发。上游文档固定值 `minimax h3`（含空格、严格区分大小写） |\n| `prompt` | string | 是 | `prompt` | 去掉首尾空白后下发，1–7000 字符 |\n| `images` | media[] | 否 | `input.media[].{type,url}` | role 为 `first_frame` / `last_frame` 原样作为 `type`，其他 role 一律 `reference_image` |\n| `videos` | media[] | 否 | `input.media[type=reference_video]` | 统一 `reference_video` |\n| `audios` | media[] | 否 | `input.media[type=reference_audio]` | 统一 `reference_audio` |\n| `duration` | integer | 否 | `duration` | 大于 0 原样下发（4–15），否则下发 5 |\n| `aspectRatio` | string | 否 | `ratio` | 未配置时 `adaptive` |\n| `resolution` | string | 否 | `resolution` | 去掉空白后转大写，未配置时 `768P` |\n| `watermark` | boolean | 否 | `parameters.aigc_watermark` | 直接取 `request.watermark`，默认 false |\n| `providerOptions` | object | 否 | `parameters.*` / 请求体合并 | 见下方扩展键 |\n\n素材顺序：图片按 `order` 排序后排在前面，其次是参考视频、参考音频。`input` 整体为空（`text_to_video`）时不下发 `input` 键。\n\n### 扩展键（`providerOptions.tack2ai-h3.*`）\n\n| 键 | 上游位置 | 边界 |\n| --- | --- | --- |\n| `context_ir_enabled` | `parameters.context_ir_enabled` | 布尔；未设置时不下发（上游默认 false） |\n| `parameters` | `parameters.*` | 对象按 `$merge` 合并，后写覆盖先写 |\n| `body` | 顶层请求体 | 对象按 `$merge` 合并进请求体顶层，后写覆盖先写，用来透传后续新增字段 |\n\n上游 `parameters` 只声明了 `aigc_watermark` 与 `context_ir_enabled`；需要其他字段时用 `body` 覆盖，不要塞在 `parameters` 外层。\n\n## mode 推导\n\n上游要求 `mode` 与素材种类严格匹配，插件按 `requestBindings` 推导后下发：\n\n| 条件（按顺序判定） | `mode` | 上游该模式的素材约束 |\n| --- | --- | --- |\n| 图片里出现 `first_frame` 或 `last_frame` | `first_last_frame` | 只允许 `first_frame` + `last_frame`，正好 2 项 |\n| 有参考视频或参考音频 | `multi_ref` | 只允许 `reference_image` / `reference_video` / `reference_audio` |\n| 参考图 ≥ 2 张 | `multi_ref` | 同上 |\n| 参考图正好 1 张 | `image_to_video` | 只允许 1 张参考图 |\n| 无素材 | `text_to_video` | 不允许任何素材 |\n\n校验规则（提交前在插件侧失败，不发上游）：\n\n- 提示词去空白后长度 1–7000。\n- 首尾帧必须正好一张 `first_frame` 加一张 `last_frame`，且不能同时带参考图、参考视频、参考音频。\n- 参考图 ≤ 9、参考视频 ≤ 3、参考音频 ≤ 3，合计 ≤ 12。\n- `duration` 为 0（未配置）或 4–15。\n- `aspectRatio` ∈ `adaptive` / `21:9` / `16:9` / `4:3` / `1:1` / `3:4` / `9:16`。\n- `resolution`（转小写）∈ `480p` / `768p` / `1080p` / `2k`。\n\n参考视频单段 2–15 秒、累计 ≤ 15 秒，参考音频单段 2–15 秒、累计 ≤ 15 秒：这两条按素材时长判定，插件只能从 `metadata.durationMs` 读到宿主已知的时长，无法在提交前完整校验，由上游返回错误时原样透出。\n\n## 状态词表\n\n宿主按 `pending` / `processing` / `succeeded` / `failed` / `cancelled` 归一。插件先把 `status`、`state`、`task_status`、`data.status` 中第一个非空值转小写，再按下表匹配，未命中一律 `pending`：\n\n| 上游取值 | 归一 |\n| --- | --- |\n| `completed` / `succeeded` / `success` / `complete` / `done` / `finished` | `succeeded` |\n| `failed` / `failure` / `error` / `expired` / `timeout` | `failed` |\n| `cancelled` / `canceled` | `cancelled` |\n| `in_progress` / `running` / `processing` / `generating` | `processing` |\n| `queued` / `pending` / `unknown` / 其他 | `pending`（继续查询） |\n\n上游 `unknown` 不在文档给出的终态里，插件按 `pending` 继续轮询，靠宿主的总时限收尾。\n\n## 响应映射\n\n| 映射位置 | 上游路径 |\n| --- | --- |\n| `response.taskId` | `id` → `task_id` → `data.id` → `data.task_id` → `output.task_id` → 提交时的任务 ID |\n| `response.status` | `status` / `state` / `task_status` / `data.status` |\n| `response.message` | `error.message` → `message` → `detail` → `error` |\n| `response.videos` | `content.video_url` → `video_url` → `output.video_url` → `data.video_url`（上游 TD 轮询不返回成片地址，正常走独立 `/content` 下载） |\n| `errorPaths` | `error.code` / `error.type` / `code` |\n| `messagePaths` | `error.message` / `message` / `detail` |\n\n## 错误与重试\n\n- HTTP 4xx：参数、权限、余额或内容审核问题，宿主不重试，直接把上游 `error.message` 透出（`request_id` 在错误体里）。\n- HTTP 429：按 `Retry-After` 退避，插件不自行重试。\n- HTTP 502 / 503 / 504 与传输错误：插件声明 `idempotentCreate`，创建阶段宿主最多用同一 `Idempotency-Key` 与原请求体重试 3 次；`504` 时网关可能已建单，恢复链路凭宿主幂等键与原任务 ID 查询，不重新提交。\n- 结果下载：`/content` 返回 `302` 时宿主跟随跳转，跨站重定向丢弃 `Authorization` 并只允许 HTTPS；下载失败按视频下载重试策略重试，仍失败则任务失败，不落空素材。\n\n## 使用示例\n\n等价于直接用源点动力网关调用（文生视频）：\n\n```bash\ncurl -sS -X POST 'https://ai.tack2ai.cn/v1/videos' \\\n  -H \"Authorization: Bearer $TACK2AI_API_KEY\" \\\n  -H 'X-TD-Contract: td.video.v1' \\\n  -H 'Idempotency-Key: 00000000-0000-4000-8000-000000000001' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\n  \"model\": \"minimax h3\",\n  \"prompt\": \"海边日落，镜头缓慢向前推进\",\n  \"mode\": \"text_to_video\",\n  \"duration\": 5,\n  \"ratio\": \"16:9\",\n  \"resolution\": \"768P\",\n  \"parameters\": {\"aigc_watermark\": false}\n}'\n\ncurl -sS 'https://ai.tack2ai.cn/v1/videos/TASK_ID' \\\n  -H \"Authorization: Bearer $TACK2AI_API_KEY\" \\\n  -H 'X-TD-Contract: td.video.v1'\n\ncurl -sS -L 'https://ai.tack2ai.cn/v1/videos/TASK_ID/content' \\\n  -H \"Authorization: Bearer $TACK2AI_API_KEY\" -o out.mp4\n```\n\n首尾帧请求体由插件自动补 `mode` 与 `input.media`：\n\n```json\n{\n  \"model\": \"minimax h3\",\n  \"prompt\": \"两个人从相拥到转身离开\",\n  \"mode\": \"first_last_frame\",\n  \"duration\": 8,\n  \"ratio\": \"adaptive\",\n  \"resolution\": \"1080P\",\n  \"parameters\": {\"aigc_watermark\": false},\n  \"input\": {\n    \"media\": [\n      {\"type\": \"first_frame\", \"url\": \"https://cdn.example.com/a.jpg\"},\n      {\"type\": \"last_frame\", \"url\": \"https://cdn.example.com/b.jpg\"}\n    ]\n  }\n}\n```\n\n## 兼容边界\n\n- 素材必须是上游可直接抓取的公网 HTTPS URL；宿主未配置「服务器访问地址」/`CANVAS_PUBLIC_BASE_URL` 时会明确报错，不静默回退 base64。\n- 上游另有 OpenAI 兼容入口（`POST /openai/v1/videos`、`GET /openai/v1/videos/{id}`、`GET /openai/v1/videos/{id}/content`，`seconds` / `size` / `input_reference` / `references[]` 字段）。本包走 TD 原生协议，只覆盖 TD 路径；需要 OpenAI 兼容写法时另建插件包。\n- 画布和创作页只按 `text_to_video` / `image_to_video` / `first_last_frame` / `multi_ref` 四种模式出片，不提供单独的视频编辑、延长入口。\n- 插件未声明 `videoReferences`：短剧正文里的「参考图N」编号目前不被协议识别，请在正文里用资产名称描述，不要写编号；需要编号布局时补 `input-media-top-prompt` 读取器对应的合同即可（不改后端）。\n- 比例、清晰度、时长等未配置项按上游默认值补齐（`adaptive` / `768P` / `5` 秒），插件不按型号猜档位；超出范围由上游返回错误，错误信息原样透出。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、Agent、查询、取消、结果下载、响应和 Agent 响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"tack2ai-h3\",\n  \"name\": \"源点动力 MiniMax H3 视频\",\n  \"version\": \"1.0.0\",\n  \"author\": \"影策\",\n  \"description\": \"源点动力（ai.tack2ai.cn）MiniMax H3 的 td.video.v1 视频协议插件：POST /videos 提交（带 X-TD-Contract: td.video.v1 与幂等键）、GET /videos/{id} 轮询、GET /videos/{id}/content 取成片。按首尾帧、单图生视频、多模态参考自动推导 mode，素材以公网 URL 直接下发。\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"源点动力 API Key\",\n        \"required\": true,\n        \"description\": \"在源点动力控制台「API 令牌」页面创建的密钥（sk-...），以 Bearer 方式发送。Base URL 默认 https://ai.tack2ai.cn/v1；换网关时只改主机名，插件声明的 /videos、/videos/{id}、/videos/{id}/content 路径不变。\"\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"tack2ai-h3\",\n        \"label\": \"源点动力 MiniMax H3 视频\",\n        \"capabilities\": [\n          \"video\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"https://ai.tack2ai.cn/v1\",\n        \"requiresPublicMediaUrls\": true,\n        \"idempotentCreate\": true,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"源点动力文档给出的模型标识为 `minimax h3`（含空格，严格区分大小写，按其「模型参数」页允许值原样填写）；换了渠道别名时按该渠道实际可调用的模型标识填写，插件原样下发。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"prompt\",\n            \"description\": \"视频画面与运镜提示词，1–7000 字符。上游把 prompt 列为必填，文生视频、图生视频、首尾帧和多参考模式都要写提示词。\"\n          },\n          {\n            \"name\": \"images\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"input.media[type=first_frame|last_frame|reference_image]\",\n            \"description\": \"最多 9 张、单张 ≤ 50 MiB。role 为 first_frame / last_frame 时作为首帧/尾帧下发，其他 role（含空）统一按 reference_image 下发。首尾帧必须成对且不能与参考图、参考视频、参考音频混用。素材必须是源点动力可直接抓取的公网 HTTPS URL。\"\n          },\n          {\n            \"name\": \"videos\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"input.media[type=reference_video]\",\n            \"description\": \"最多 3 段参考视频，统一按 reference_video 下发；单段 2–15 秒且累计 ≤ 15 秒，带参考视频即进入 multi_ref 模式。\"\n          },\n          {\n            \"name\": \"audios\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"input.media[type=reference_audio]\",\n            \"description\": \"最多 3 条参考音频，统一按 reference_audio 下发；单段 2–15 秒且累计 ≤ 15 秒，带参考音频即进入 multi_ref 模式。\"\n          },\n          {\n            \"name\": \"duration\",\n            \"type\": \"integer\",\n            \"required\": false,\n            \"mapping\": \"duration\",\n            \"description\": \"成片秒数 4–15；未配置时下发上游默认的 5 秒。\"\n          },\n          {\n            \"name\": \"aspectRatio\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"ratio\",\n            \"values\": [\n              \"adaptive\",\n              \"21:9\",\n              \"16:9\",\n              \"4:3\",\n              \"1:1\",\n              \"3:4\",\n              \"9:16\"\n            ],\n            \"description\": \"输出画面比例；未配置时下发 adaptive。首帧/首尾帧任务建议留 adaptive，按输入图自身比例出片。\"\n          },\n          {\n            \"name\": \"resolution\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"resolution\",\n            \"values\": [\n              \"480p\",\n              \"768p\",\n              \"1080p\",\n              \"2k\"\n            ],\n            \"description\": \"输出清晰度档位 480P / 768P / 1080P / 2K；上游按大写档位字面值校验，插件发送前统一转大写。未配置时下发 768P（上游默认）。\"\n          },\n          {\n            \"name\": \"watermark\",\n            \"type\": \"boolean\",\n            \"required\": false,\n            \"mapping\": \"parameters.aigc_watermark\",\n            \"description\": \"是否添加 AIGC 水印，上游默认 false。\"\n          },\n          {\n            \"name\": \"providerOptions\",\n            \"type\": \"object\",\n            \"required\": false,\n            \"mapping\": \"parameters.* / 请求体合并\",\n            \"description\": \"命名空间 tack2ai-h3：context_ir_enabled（布尔，透传上游同名参数）、parameters（对象合并进 parameters，后写覆盖先写）、body（对象原样合并进请求体顶层，用来透传后续新增字段）。\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$gt\": [\n                {\n                  \"$len\": {\n                    \"$trim\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.prompt\"\n                        },\n                        \"\"\n                      ]\n                    }\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"MiniMax H3 必须填写提示词：上游把 prompt 列为必填，文生视频和纯参考素材生成都要写\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$trim\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.prompt\"\n                        },\n                        \"\"\n                      ]\n                    }\n                  }\n                },\n                7000\n              ]\n            },\n            \"message\": \"MiniMax H3 的提示词最长 7000 字符\"\n          },\n          {\n            \"assert\": {\n              \"$and\": [\n                {\n                  \"$lte\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.images\"\n                      }\n                    },\n                    9\n                  ]\n                },\n                {\n                  \"$lte\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.videos\"\n                      }\n                    },\n                    3\n                  ]\n                },\n                {\n                  \"$lte\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.audios\"\n                      }\n                    },\n                    3\n                  ]\n                },\n                {\n                  \"$lte\": [\n                    {\n                      \"$ref\": \"bindings.mediaCount\"\n                    },\n                    12\n                  ]\n                }\n              ]\n            },\n            \"message\": \"MiniMax H3 的素材上限是参考图 9 张、参考视频 3 段、参考音频 3 条，合计不超过 12 条\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$ref\": \"bindings.frameCount\"\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.firstFrameCount\"\n                        },\n                        1\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.lastFrameCount\"\n                        },\n                        1\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.referenceImageCount\"\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$not\": {\n                        \"$ref\": \"bindings.hasVideo\"\n                      }\n                    },\n                    {\n                      \"$not\": {\n                        \"$ref\": \"bindings.hasAudio\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"首尾帧模式必须正好一张首帧（first_frame）加一张尾帧（last_frame），且不能与参考图、参考视频、参考音频混用；只给一张开场图请把 role 设为 reference_image 走单图生视频\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$ref\": \"request.duration\"\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$gte\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        4\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        15\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"MiniMax H3 的成片时长必须是 4–15 秒，未配置时按上游默认 5 秒\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$not\": {\n                    \"$ref\": \"request.aspectRatio\"\n                  }\n                },\n                {\n                  \"$in\": [\n                    {\n                      \"$lower\": {\n                        \"$ref\": \"request.aspectRatio\"\n                      }\n                    },\n                    [\n                      \"adaptive\",\n                      \"21:9\",\n                      \"16:9\",\n                      \"4:3\",\n                      \"1:1\",\n                      \"3:4\",\n                      \"9:16\"\n                    ]\n                  ]\n                }\n              ]\n            },\n            \"message\": \"MiniMax H3 只支持 adaptive、21:9、16:9、4:3、1:1、3:4、9:16 画面比例\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$not\": {\n                    \"$ref\": \"request.resolution\"\n                  }\n                },\n                {\n                  \"$in\": [\n                    {\n                      \"$lower\": {\n                        \"$ref\": \"request.resolution\"\n                      }\n                    },\n                    [\n                      \"480p\",\n                      \"768p\",\n                      \"1080p\",\n                      \"2k\"\n                    ]\n                  ]\n                }\n              ]\n            },\n            \"message\": \"MiniMax H3 只支持 480P、768P、1080P、2K 清晰度档位\"\n          }\n        ],\n        \"requestBindings\": [\n          {\n            \"name\": \"firstFrameCount\",\n            \"value\": {\n              \"$len\": {\n                \"$filter\": {\n                  \"from\": {\n                    \"$ref\": \"request.images\"\n                  },\n                  \"as\": \"media\",\n                  \"where\": {\n                    \"$eq\": [\n                      {\n                        \"$ref\": \"media.role\"\n                      },\n                      \"first_frame\"\n                    ]\n                  }\n                }\n              }\n            }\n          },\n          {\n            \"name\": \"lastFrameCount\",\n            \"value\": {\n              \"$len\": {\n                \"$filter\": {\n                  \"from\": {\n                    \"$ref\": \"request.images\"\n                  },\n                  \"as\": \"media\",\n                  \"where\": {\n                    \"$eq\": [\n                      {\n                        \"$ref\": \"media.role\"\n                      },\n                      \"last_frame\"\n                    ]\n                  }\n                }\n              }\n            }\n          },\n          {\n            \"name\": \"frameCount\",\n            \"value\": {\n              \"$add\": [\n                {\n                  \"$ref\": \"bindings.firstFrameCount\"\n                },\n                {\n                  \"$ref\": \"bindings.lastFrameCount\"\n                }\n              ]\n            }\n          },\n          {\n            \"name\": \"referenceImageCount\",\n            \"value\": {\n              \"$len\": {\n                \"$filter\": {\n                  \"from\": {\n                    \"$ref\": \"request.images\"\n                  },\n                  \"as\": \"media\",\n                  \"where\": {\n                    \"$not\": {\n                      \"$in\": [\n                        {\n                          \"$ref\": \"media.role\"\n                        },\n                        [\n                          \"first_frame\",\n                          \"last_frame\"\n                        ]\n                      ]\n                    }\n                  }\n                }\n              }\n            }\n          },\n          {\n            \"name\": \"hasVideo\",\n            \"value\": {\n              \"$gt\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.videos\"\n                  }\n                },\n                0\n              ]\n            }\n          },\n          {\n            \"name\": \"hasAudio\",\n            \"value\": {\n              \"$gt\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.audios\"\n                  }\n                },\n                0\n              ]\n            }\n          },\n          {\n            \"name\": \"mediaCount\",\n            \"value\": {\n              \"$len\": {\n                \"$ref\": \"request.inputs\"\n              }\n            }\n          },\n          {\n            \"name\": \"mode\",\n            \"value\": {\n              \"$switch\": {\n                \"cases\": [\n                  {\n                    \"when\": {\n                      \"$gt\": [\n                        {\n                          \"$ref\": \"bindings.frameCount\"\n                        },\n                        0\n                      ]\n                    },\n                    \"then\": \"first_last_frame\"\n                  },\n                  {\n                    \"when\": {\n                      \"$or\": [\n                        {\n                          \"$ref\": \"bindings.hasVideo\"\n                        },\n                        {\n                          \"$ref\": \"bindings.hasAudio\"\n                        }\n                      ]\n                    },\n                    \"then\": \"multi_ref\"\n                  },\n                  {\n                    \"when\": {\n                      \"$gt\": [\n                        {\n                          \"$ref\": \"bindings.referenceImageCount\"\n                        },\n                        1\n                      ]\n                    },\n                    \"then\": \"multi_ref\"\n                  },\n                  {\n                    \"when\": {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.referenceImageCount\"\n                        },\n                        1\n                      ]\n                    },\n                    \"then\": \"image_to_video\"\n                  }\n                ],\n                \"default\": \"text_to_video\"\n              }\n            }\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/videos\",\n          \"contentType\": \"application/json\",\n          \"headers\": {\n            \"X-TD-Contract\": \"td.video.v1\",\n            \"Idempotency-Key\": {\n              \"$ref\": \"request.extra.idempotencyKey\"\n            }\n          },\n          \"body\": {\n            \"$merge\": [\n              {\n                \"model\": {\n                  \"$ref\": \"request.model\"\n                },\n                \"prompt\": {\n                  \"$trim\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.prompt\"\n                      },\n                      \"\"\n                    ]\n                  }\n                },\n                \"mode\": {\n                  \"$ref\": \"bindings.mode\"\n                },\n                \"duration\": {\n                  \"$if\": {\n                    \"condition\": {\n                      \"$gt\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        0\n                      ]\n                    },\n                    \"then\": {\n                      \"$ref\": \"request.duration\"\n                    },\n                    \"else\": 5\n                  }\n                },\n                \"ratio\": {\n                  \"$coalesce\": [\n                    {\n                      \"$trim\": {\n                        \"$ref\": \"request.aspectRatio\"\n                      }\n                    },\n                    \"adaptive\"\n                  ]\n                },\n                \"resolution\": {\n                  \"$upper\": {\n                    \"$coalesce\": [\n                      {\n                        \"$trim\": {\n                          \"$ref\": \"request.resolution\"\n                        }\n                      },\n                      \"768p\"\n                    ]\n                  }\n                },\n                \"parameters\": {\n                  \"$merge\": [\n                    {\n                      \"aigc_watermark\": {\n                        \"$ref\": \"request.watermark\"\n                      },\n                      \"context_ir_enabled\": {\n                        \"$omitEmpty\": {\n                          \"$ref\": \"request.providerOptions.tack2ai-h3.context_ir_enabled\"\n                        }\n                      }\n                    },\n                    {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.providerOptions.tack2ai-h3.parameters\"\n                        },\n                        {}\n                      ]\n                    }\n                  ]\n                },\n                \"input\": {\n                  \"$omitEmpty\": {\n                    \"media\": {\n                      \"$omitEmpty\": {\n                        \"$concatArrays\": [\n                          {\n                            \"$map\": {\n                              \"from\": {\n                                \"$sortByOrder\": {\n                                  \"$ref\": \"request.images\"\n                                }\n                              },\n                              \"as\": \"media\",\n                              \"in\": {\n                                \"type\": {\n                                  \"$switch\": {\n                                    \"cases\": [\n                                      {\n                                        \"when\": {\n                                          \"$in\": [\n                                            {\n                                              \"$ref\": \"media.role\"\n                                            },\n                                            [\n                                              \"first_frame\",\n                                              \"last_frame\"\n                                            ]\n                                          ]\n                                        },\n                                        \"then\": {\n                                          \"$ref\": \"media.role\"\n                                        }\n                                      }\n                                    ],\n                                    \"default\": \"reference_image\"\n                                  }\n                                },\n                                \"url\": {\n                                  \"$ref\": \"media.value\"\n                                }\n                              }\n                            }\n                          },\n                          {\n                            \"$map\": {\n                              \"from\": {\n                                \"$sortByOrder\": {\n                                  \"$ref\": \"request.videos\"\n                                }\n                              },\n                              \"as\": \"media\",\n                              \"in\": {\n                                \"type\": \"reference_video\",\n                                \"url\": {\n                                  \"$ref\": \"media.value\"\n                                }\n                              }\n                            }\n                          },\n                          {\n                            \"$map\": {\n                              \"from\": {\n                                \"$sortByOrder\": {\n                                  \"$ref\": \"request.audios\"\n                                }\n                              },\n                              \"as\": \"media\",\n                              \"in\": {\n                                \"type\": \"reference_audio\",\n                                \"url\": {\n                                  \"$ref\": \"media.value\"\n                                }\n                              }\n                            }\n                          }\n                        ]\n                      }\n                    }\n                  }\n                }\n              },\n              {\n                \"$coalesce\": [\n                  {\n                    \"$ref\": \"request.providerOptions.tack2ai-h3.body\"\n                  },\n                  {}\n                ]\n              }\n            ]\n          }\n        },\n        \"poll\": {\n          \"method\": \"GET\",\n          \"path\": \"/videos/{{taskId}}\",\n          \"intervalSeconds\": 10,\n          \"headers\": {\n            \"X-TD-Contract\": \"td.video.v1\"\n          }\n        },\n        \"result\": {\n          \"method\": \"GET\",\n          \"path\": \"/videos/{{taskId}}/content\",\n          \"headers\": {\n            \"Accept\": \"video/mp4\"\n          }\n        },\n        \"response\": {\n          \"taskId\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.id\"\n              },\n              {\n                \"$ref\": \"response.task_id\"\n              },\n              {\n                \"$ref\": \"response.data.id\"\n              },\n              {\n                \"$ref\": \"response.data.task_id\"\n              },\n              {\n                \"$ref\": \"response.output.task_id\"\n              },\n              {\n                \"$ref\": \"taskId\"\n              }\n            ]\n          },\n          \"status\": {\n            \"$switch\": {\n              \"cases\": [\n                {\n                  \"when\": {\n                    \"$in\": [\n                      {\n                        \"$lower\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"response.status\"\n                            },\n                            {\n                              \"$ref\": \"response.state\"\n                            },\n                            {\n                              \"$ref\": \"response.task_status\"\n                            },\n                            {\n                              \"$ref\": \"response.data.status\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      },\n                      [\n                        \"succeeded\",\n                        \"success\",\n                        \"completed\",\n                        \"complete\",\n                        \"done\",\n                        \"finished\"\n                      ]\n                    ]\n                  },\n                  \"then\": \"succeeded\"\n                },\n                {\n                  \"when\": {\n                    \"$in\": [\n                      {\n                        \"$lower\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"response.status\"\n                            },\n                            {\n                              \"$ref\": \"response.state\"\n                            },\n                            {\n                              \"$ref\": \"response.task_status\"\n                            },\n                            {\n                              \"$ref\": \"response.data.status\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      },\n                      [\n                        \"failed\",\n                        \"failure\",\n                        \"error\",\n                        \"expired\",\n                        \"timeout\"\n                      ]\n                    ]\n                  },\n                  \"then\": \"failed\"\n                },\n                {\n                  \"when\": {\n                    \"$in\": [\n                      {\n                        \"$lower\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"response.status\"\n                            },\n                            {\n                              \"$ref\": \"response.state\"\n                            },\n                            {\n                              \"$ref\": \"response.task_status\"\n                            },\n                            {\n                              \"$ref\": \"response.data.status\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      },\n                      [\n                        \"cancelled\",\n                        \"canceled\"\n                      ]\n                    ]\n                  },\n                  \"then\": \"cancelled\"\n                },\n                {\n                  \"when\": {\n                    \"$in\": [\n                      {\n                        \"$lower\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"response.status\"\n                            },\n                            {\n                              \"$ref\": \"response.state\"\n                            },\n                            {\n                              \"$ref\": \"response.task_status\"\n                            },\n                            {\n                              \"$ref\": \"response.data.status\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      },\n                      [\n                        \"running\",\n                        \"processing\",\n                        \"in_progress\",\n                        \"generating\"\n                      ]\n                    ]\n                  },\n                  \"then\": \"processing\"\n                }\n              ],\n              \"default\": \"pending\"\n            }\n          },\n          \"message\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.error.message\"\n              },\n              {\n                \"$ref\": \"response.message\"\n              },\n              {\n                \"$ref\": \"response.detail\"\n              },\n              {\n                \"$ref\": \"response.error\"\n              }\n            ]\n          },\n          \"videos\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.content.video_url\"\n              },\n              {\n                \"$ref\": \"response.video_url\"\n              },\n              {\n                \"$ref\": \"response.output.video_url\"\n              },\n              {\n                \"$ref\": \"response.data.video_url\"\n              }\n            ]\n          },\n          \"errorPaths\": [\n            \"error.code\",\n            \"error.type\",\n            \"code\"\n          ],\n          \"messagePaths\": [\n            \"error.message\",\n            \"message\",\n            \"detail\"\n          ],\n          \"resultKind\": \"video\",\n          \"resultEphemeral\": true\n        }\n      }\n    ]\n  },\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\"\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n"
+}

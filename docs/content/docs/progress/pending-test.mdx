@@ -5,6 +5,25 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 
 # 待测试
 
+## 源点动力 MiniMax H3 视频插件（`tack2ai-h3` 1.0.0）
+
+- 已实现（插件）：新建自建插件 `custom-plugins/tack2ai-h3`（1.0.0），走源点动力（`ai.tack2ai.cn`）MiniMax H3 的 TD 原生协议：`POST /v1/videos`（`X-TD-Contract: td.video.v1` + `Idempotency-Key`，声明 `idempotentCreate`）、`GET /v1/videos/{id}` 轮询、`GET /v1/videos/{id}/content` 下载成片（二进制或 `302` 签名直链）。按首尾帧 / 单图 / 多模态参考自动推导 `mode`；分辨率发送前转大写（480P / 768P / 1080P / 2K），时长未配置发 5 秒，比例未配置发 `adaptive`；素材上限参考图 9、参考视频 3、参考音频 3、合计 12 由 `validations` 在提交前拦截。
+- 本地验证：`go test ./internal/protocol` 全量通过（新增 `TestTack2AIH3*` 覆盖文生视频、首尾帧、多参考、单图、幂等键 Header、9 类非法请求、状态映射与结果端点）；`gofmt -l` 与 `go vet ./internal/protocol` 无输出；`node custom-plugins/build.mjs tack2ai-h3` 打包成功，sha256 `905c3a6c…db568b`，包内 3 个条目（README.md、docs/interface.md、manifest.json）。
+- [ ] 真机验收（文生视频）：导入包后在渠道里填模型名 `minimax h3`、Base URL `https://ai.tack2ai.cn/v1`，提交 5 秒 / 768P / 16:9，确认任务从 `queued` 走到 `completed`，`/content` 的 MP4 被宿主落库成资源；同时核对网关是否接受 `X-TD-Contract` 与 `Idempotency-Key` 两个请求头。
+- [ ] 真机验收（图生视频 / 首尾帧）：各提交一次单图与首尾帧，确认推导出的 `mode` 与上游要求一致、`input.media[].type` 正确（上游要求图生视频 1 张图、首尾帧 2 张图，首尾帧不能与参考图混用）。
+- [ ] 待确认（编号布局）：本包未声明 `videoReferences`，短剧正文里的「参考图N」不会被协议识别（会报「视频协议未声明参考图编号规则」），正文需按资产名称描述；上游三份文档没有给出正文引用语法，若确认真机支持，补 `input-media-top-prompt` 布局的 `videoReferences` 合同即可，不需要改后端。
+- [ ] 待确认（OpenAI 兼容入口）：上游另有 `/openai/v1/videos`（`seconds` / `size` / `input_reference` / `references[]` 字段），本包不含；需要那条写法时另建插件包，可参考 `tack2ai-seedance-2-5-1130`。
+- [ ] 未覆盖：`go test ./internal/app`（插件导入与渠道链路）依赖 sqlite，本机 `CGO_ENABLED=0` 且无 gcc 无法运行，需在 CI 或有 gcc 的机器补跑。
+
+## 内置技能「老照片修复」（`yingce-old-photo-restore`）
+
+- 已实现（内置技能包）：`backend/builtin/老照片修复/` 含 `SKILL.md`（六个硬约束、画布执行流程、逐字提示词、验收与边界）、`references/`（`restore-prompts.md` 提示词与反例、`quality-gates.md` 验收与返修、`parameters-and-limits.md` 参数与实测边界、`local-batch-pipeline.md` 一批扫描件的本地脚本流程）和 `scripts/`（`render_pdf` / `extract_crops` / `crop_boxes` / `upscale` / `seedream` / `finish` / `doctor` + `requirements.txt`，取自 MIT 的 `old-photo-restoration-notes`，供用户从技能详情下载后本地运行，Agent 只读不执行）。frontmatter：`tag: creative`、`owner: yingce-system`、`source: 3`、`sortWeight: 900`；`backend/builtin/embed.go` 的 embed 指令加入 `all:老照片修复`。
+- 已实现（封面）：`backend/builtin/curated/covers.json` 增加 `yingce-old-photo-restore → /skill-covers/old-photo-restore.webp`；`assets/skill-cover-art.svg` 追加同 ID 画板并把画板高度从 7920 改为 8280；封面用 Chrome headless 截图该画板后经 Pillow 导出（640×360，8.7 KB）。本机没有 `cwebp`，`scripts/render-skill-covers.py` 没有整体重跑；该脚本依赖的「画板 ID = covers.json 文件名」不变量已用等价 Python 校验通过（23 画板 = 23 封面，封面文件齐全）。
+- 本地验证：`go build ./internal/skills/ ./builtin/`、`go vet ./internal/skills/ ./builtin/` 通过；`go test ./internal/skills -run TestBuiltinPackagesShipReferencedCards` 通过（该用例完整加载全部内置包，frontmatter、分类、封面、归档路径与体积都会校验）。另用临时用例确认新包加载结果：`id=yingce-old-photo-restore`、名称「老照片修复」、13 个文件、43,895 字节、封面 URL 正确，验证后已删除该临时用例。
+- [ ] 待真机验收（技能广场）：重启后端后确认 `/api/skills` 返回「老照片修复」，广场展示新封面与中文简介，加入「我的技能」后小影能用 `skill_search` 命中并用 `skill_read_file` 读取 `references/`，未点名时按需检索不注入全量正文。
+- [ ] 待真机验收（出图）：在画布用图生图模型（如 Seedream 5.0 pro、最高分辨率档）按模板提示词修 1 张真实老照片，确认 `generate_media` 审批显示模型/张数/费用，成品按 `references/quality-gates.md` 逐条合格；再确认 `scripts/` 能从技能详情下载并在本地跑通一次完整流水线。
+- [ ] 未覆盖：依赖 sqlite 的技能用例（`TestBuiltinCoversAppearInCatalogAndSurviveAdminEdits` 等）在本机 `CGO_ENABLED=0` 且无 gcc 的环境下无法运行，需在 CI 或有 gcc 的机器补跑；`web` 前端未做构建（本次只新增 `web/public` 下的静态封面，未改前端代码）。
+
 ## 流式响应的末帧不再因为缺空行被丢弃
 
 - 已实现（宿主）：`backend/internal/eventstream` 的 `Decoder` 新增 `Close`，把上游「最后一个事件之后不发空行就直接关闭连接」的残留帧补派发一次；`streamingAgentParser.flush`、`providerResponsePayloads`、`parseMCPSSE` 三处调用点已接入。此前这类流即使模型已经生成完毕，也会被判成「上游流式响应提前中断：未收到结束标记」。
