@@ -64,12 +64,18 @@ func TestCuratedSkillsSeedOfflineAndPreserveCatalogState(t *testing.T) {
 	if err := svc.EnsureBuiltinSkills(); err != nil {
 		t.Fatal(err)
 	}
-	var versions, active int64
-	if err := db.Model(&model.SkillVersion{}).Count(&versions).Error; err != nil || versions != int64(len(entries)) {
-		t.Fatalf("unexpected versions after second boot: %d %v", versions, err)
+	// 种子总数以内置技能包（Markdown 包 + 行业精选）为准，不把它等同于行业精选条数：
+	// 新增一个内置技能目录就会让「len(entries)」这类隐式假设失效。
+	packages, err := loadBuiltinSkillPackages(nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := db.Model(&model.Skill{}).Where("status = 1").Count(&active).Error; err != nil || active != int64(len(entries)-1) {
-		t.Fatalf("deleted or disabled seeds returned: %d %v", active, err)
+	var versions, active int64
+	if err := db.Model(&model.SkillVersion{}).Count(&versions).Error; err != nil || versions != int64(len(packages)-1) {
+		t.Fatalf("unexpected versions after second boot: %d (seeds=%d) %v", versions, len(packages), err)
+	}
+	if err := db.Model(&model.Skill{}).Where("status = 1").Count(&active).Error; err != nil || active != int64(len(packages)-2) {
+		t.Fatalf("deleted or disabled seeds returned: %d (seeds=%d) %v", active, len(packages), err)
 	}
 }
 
