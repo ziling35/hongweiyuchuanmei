@@ -14,8 +14,9 @@ import (
 )
 
 // 上游 v111（redeem_batch_limits_and_capability_pools）与本仓库的 v111（showcase_works）撞号，
-// 本仓库把上游 v111 顺延为 v115，上游 v112–v120 顺延为 v116–v124，见迁移列表末尾的说明。
-const CurrentSchemaVersion int64 = 124
+// 本仓库把上游 v111 顺延为 v115，上游 v112–v120 顺延为 v116–v124，上游后加的 v121 顺延为 v125，
+// 见迁移列表末尾的说明。
+const CurrentSchemaVersion int64 = 125
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -432,7 +433,8 @@ var schemaMigrations = []migration{
 	// 且本地库已应用到 v114。直接采用上游编号会与已应用迁移冲突并破坏 checksum，
 	// 因此内容与上游保持一致、版本号顺延为 v115。
 	{version: 115, name: "redeem_batch_limits_and_capability_pools", checksum: "sha256:redeem-batch-limits-and-capability-pools-v115-20261125", apply: migrateRedeemBatchLimitsAndCapabilityPools},
-	// 上游 v112–v120 同理顺延为 v116–v124（内容不变，checksum 里标注本仓库实际版本号以便对照上游提交）。
+	// 上游 v112–v120 同理顺延为 v116–v124（内容不变，checksum 里标注本仓库实际版本号以便对照上游提交）；
+	// 上游之后新增的 v121（discover_canvases）顺延为 v125。
 	{version: 116, name: "drama_cast_category", checksum: "sha256:drama-cast-category-v116", apply: func(tx *gorm.DB) error {
 		if !tx.Migrator().HasTable(&model.DramaCast{}) || tx.Migrator().HasColumn(&model.DramaCast{}, "Category") {
 			return nil
@@ -498,6 +500,10 @@ var schemaMigrations = []migration{
 			return tx.Migrator().CreateIndex(&model.DramaShot{}, "DeleteAfter")
 		}
 		return nil
+	}},
+	// 上游 v121（discover_canvases）与本仓库已用到的 v121（drama_settings_presets）撞号，顺延为 v125。
+	{version: 125, name: "discover_canvases", checksum: "sha256:discover-canvases-v125-20261205", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.DiscoverCanvas{}, &model.DiscoverCanvasLike{}, &model.DiscoverCanvasClone{})
 	}},
 }
 
@@ -903,6 +909,7 @@ var yingceSchemaMigrations = []migration{
 		return tx.AutoMigrate(&model.OfficialAssetRecommendation{}, &model.OfficialAsset{})
 	}},
 	{version: 4, name: "official_recommendation_consent", checksum: "sha256:official-recommendation-consent-v64-20261031", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.OfficialAssetRecommendation{}) }},
+	{version: 5, name: "membership_cards", checksum: "sha256:yingce-membership-cards-v1", apply: migrateMembershipCards},
 }
 
 // migrateDramaCastVoiceLooks 为短剧设定补角色声音（声音库条目与样本音频）和造型（所属角色、造型名、默认适用章节）。
