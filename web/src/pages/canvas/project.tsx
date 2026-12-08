@@ -21,6 +21,7 @@ import { createCanvasGenerationLiveProjectAdapter, registerCanvasGenerationLiveP
 import { getActiveUserScope } from "@/lib/user-scope";
 import { getResource, getResourceAccess, resolveResourceAccessURL, resourceFileUrl, resourceIdFromStorageKey, syncResourceToArkPrivateAsset } from "@/services/api/resources";
 import { uploadImage } from "@/services/image-storage";
+import { getLocalMediaBlob } from "@/services/file-storage";
 import { imageMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
 import { videoAspectConflict, videoFrameSizeFromMetadata } from "@/lib/canvas/video-merge-ratio";
@@ -1995,7 +1996,7 @@ function CanvasViewportPage() {
 
     const uploadNodeImageToArkPrivateAsset = useCallback(
         async (node: CanvasNodeData) => {
-            if (node.type !== CanvasNodeType.Image || !node.metadata?.content) {
+            if (node.type !== CanvasNodeType.Image || (!node.metadata?.content && !node.metadata?.storageKey)) {
                 message.warning("请选择一张可用图片后再上传");
                 return;
             }
@@ -2007,7 +2008,10 @@ function CanvasViewportPage() {
                 let resourceID = resourceIdFromStorageKey(node.metadata.storageKey);
                 let persistedNode = node;
                 if (!resourceID) {
-                    const uploaded = await uploadImage(node.metadata.content);
+                    // 本地降级节点不持久化 blob URL：按 storageKey 从 IndexedDB 现取字节再上传。
+                    const source = (await getLocalMediaBlob(node.metadata.storageKey)) || node.metadata.content;
+                    if (!source) throw new Error("图片只缓存在本机且无法读取，请重新上传后再试");
+                    const uploaded = await uploadImage(source);
                     resourceID = resourceIdFromStorageKey(uploaded.storageKey);
                     if (!resourceID) throw new Error("图片未能保存到系统素材库，请检查对象存储配置后重试");
                     handleConfigNodeChange(node.id, imageMetadata(uploaded));

@@ -1,6 +1,7 @@
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import type { CanvasAssistantSession, CanvasConnection, CanvasNodeData } from "@/types/canvas";
 import { normalizeAssetCategory } from "@/lib/asset-category";
+import { hasEphemeralMediaUrls, stripEphemeralMediaUrls } from "@/lib/canvas/canvas-ephemeral-media";
 import { sameCanvasContent } from "@/lib/canvas/canvas-content";
 
 export type CanvasStorageTombstones = {
@@ -80,8 +81,11 @@ export function parseCanvasStorageDocument(value: string | null, fallback: Canva
         tombstones?: unknown;
     };
     if (!Array.isArray(parsed.state?.projects)) throw new Error("画布持久状态无效");
+    // 历史缓存可能已经写过页面级 blob URL：读取时一并归一，渲染侧不必再碰死地址。
+    const storedProjects = parsed.state.projects as CanvasProject[];
+    const projects = hasEphemeralMediaUrls(value) ? stripEphemeralMediaUrls(storedProjects) : storedProjects;
     return {
-        state: { projects: normalizeProjectAssetCategories(parsed.state.projects as CanvasProject[]) },
+        state: { projects: normalizeProjectAssetCategories(projects) },
         version: typeof parsed.version === "number" ? parsed.version : 0,
         storageRevision: typeof parsed.storageRevision === "number" && Number.isFinite(parsed.storageRevision) ? parsed.storageRevision : 0,
         savedAt: typeof parsed.savedAt === "string" && parsed.savedAt ? parsed.savedAt : undefined,
@@ -106,7 +110,11 @@ function normalizeProjectAssetCategories(projects: CanvasProject[]) {
 }
 
 export function serializeCanvasStorageDocument(document: CanvasStorageDocument) {
-    return JSON.stringify(document);
+    const serialized = JSON.stringify(document);
+    // 内存态允许带页面级 blob URL 即时渲染，持久化层一律不保存：刷新后该地址会从
+    // blob 注册表消失，浏览器报 GET blob:... ERR_FILE_NOT_FOUND；媒体字节仍由
+    // storageKey 指向的 IndexedDB 记录承载，需要字节的出口按需现取。
+    return hasEphemeralMediaUrls(serialized) ? JSON.stringify(stripEphemeralMediaUrls(document)) : serialized;
 }
 
 function deepEqual(left: unknown, right: unknown) {

@@ -5,6 +5,13 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 
 # 待测试
 
+## 画布媒体不再把页面级 `blob:` 地址写入持久化层
+
+- 已实现（`web` 前端）：新增 `lib/canvas/canvas-ephemeral-media.ts`，把页面级 `blob:` 地址统一归一成空字符串（不删字段，保证云端同步的 `applyResourceReference` 仍能回填资源地址）。接入三处边界：`serializeCanvasStorageDocument` / `parseCanvasStorageDocument`（本地快照的唯一出入口）、画布恢复日志 `writeCanvasPersistenceJournal` / `readCanvasPersistenceJournals`。修复的现象是刷新画布后控制台出现 `GET blob:https://… net::ERR_FILE_NOT_FOUND`：上传直传失败降级到本机后，`metadata.content` 里的 objectURL 被随画布持久化，页面重建后该地址已从 blob 注册表消失。
+- 已实现（按需取字节）：`services/file-storage.ts` 新增 `getLocalMediaBlob(storageKey)`，按 `storageKey` 从 IndexedDB 现取本地降级媒体的字节；下载链路（`resolveBrowserMediaDownloadHref`）与「上传到方舟素材库」（`project.tsx`）改走它，本地暂存节点刷新后仍能下载、仍能同步到方舟，不再依赖失效的 `content`。内存态继续保留 blob URL 用于即时渲染，拖入/粘贴的乐观显示不变。
+- 本地验证：`bun test test/canvas-ephemeral-media.test.ts test/canvas-storage-revision.test.ts test/canvas-persistence-loss.test.ts test/canvas-draft-persistence.test.ts test/canvas-generation-observation.test.ts test/core-recheck-sync-repro.test.ts test/canvas-media-download.test.ts test/user-data-sync-media.test.ts` 全部通过；`tsc --noEmit`、改动文件 `eslint`、`prettier` 均无输出。
+- [ ] 待真机验收：让一次上传直传失败（断网或对象存储异常）后再上传图片，确认保存并重新打开画布时图片仍能显示、控制台没有 `ERR_FILE_NOT_FOUND`，且该节点能正常下载与上传到方舟素材库；恢复网络后确认云端同步把资源地址回填进 `content`。
+- [ ] 已知既有失败（非本次引入）：`test/canvas-media-performance.test.ts` 的 `decodes canvas images synchronously so zoom re-rasterization never paints blank frames` 与 `keeps inactive video nodes on a viewport-gated static first frame` 在该测试与 `HEAD` 上同样失败——它们扫描的 `RetainedCanvasImage` / `InactiveVideoPreview` 已迁出 `canvas-node-content.tsx`，正则取到空串，需要单独修测试。
 ## 源点动力 MiniMax H3 视频插件（`tack2ai-h3` 1.0.0）
 
 - 已实现（插件）：新建自建插件 `custom-plugins/tack2ai-h3`（1.0.0），走源点动力（`ai.tack2ai.cn`）MiniMax H3 的 TD 原生协议：`POST /v1/videos`（`X-TD-Contract: td.video.v1` + `Idempotency-Key`，声明 `idempotentCreate`）、`GET /v1/videos/{id}` 轮询、`GET /v1/videos/{id}/content` 下载成片（二进制或 `302` 签名直链）。按首尾帧 / 单图 / 多模态参考自动推导 `mode`；分辨率发送前转大写（480P / 768P / 1080P / 2K），时长未配置发 5 秒，比例未配置发 `adaptive`；素材上限参考图 9、参考视频 3、参考音频 3、合计 12 由 `validations` 在提交前拦截。

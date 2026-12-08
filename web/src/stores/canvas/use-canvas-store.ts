@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import { migrateCanvasNodeModel } from "@/lib/canvas/migrate-canvas-node-model";
 import { sameCanvasContent } from "@/lib/canvas/canvas-content";
 import { canvasAppearanceForPreset, DEFAULT_CANVAS_BACKGROUND_MODE, NEW_CANVAS_BACKGROUND_MODE, normalizeCanvasAppearance, readCanvasAppearanceDefault, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
+import { hasEphemeralMediaUrls, stripEphemeralMediaUrls } from "@/lib/canvas/canvas-ephemeral-media";
 import { parseCanvasStorageDocument, rebaseCanvasProjects, serializeCanvasStorageDocument, type CanvasStorageDocument } from "@/lib/canvas/canvas-storage-revision";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { getActiveUserScope } from "@/lib/user-scope";
@@ -171,7 +172,7 @@ function readCanvasPersistenceJournals(scope: string): CanvasPersistenceJournal[
                     Number.isSafeInteger(journal.token) &&
                     Array.isArray(journal.projects) &&
                     Array.isArray(journal.baseProjects)
-                    ? [journal]
+                    ? [hasEphemeralMediaUrls(raw) ? { ...journal, projects: stripEphemeralMediaUrls(journal.projects), baseProjects: stripEphemeralMediaUrls(journal.baseProjects) } : journal]
                     : [];
             } catch {
                 return [];
@@ -186,10 +187,13 @@ function writeCanvasPersistenceJournal(journal: CanvasPersistenceJournal) {
     try {
         if (typeof window === "undefined" || !window.localStorage) return false;
         const serialized = JSON.stringify(journal);
+        // 恢复日志与正式快照同口径：blob URL 在崩溃恢复时已失效。先廉价扫描，
+        // 没有 blob 时保持原路径，避免每次保存都对整份日志做深拷贝。
+        const payload = hasEphemeralMediaUrls(serialized) ? JSON.stringify(stripEphemeralMediaUrls(journal)) : serialized;
         // Large media stays in IndexedDB. Oversized recovery records trigger an
         // immediate full save and remain visibly pending until that write succeeds.
-        if (new TextEncoder().encode(serialized).byteLength > CANVAS_JOURNAL_MAX_BYTES) return false;
-        window.localStorage.setItem(canvasPersistenceJournalKey(journal.scope, journal.writerId), serialized);
+        if (new TextEncoder().encode(payload).byteLength > CANVAS_JOURNAL_MAX_BYTES) return false;
+        window.localStorage.setItem(canvasPersistenceJournalKey(journal.scope, journal.writerId), payload);
         return true;
     } catch {
         return false;

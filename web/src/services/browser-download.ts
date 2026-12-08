@@ -1,11 +1,7 @@
 import { suppressBeforeUnloadGuard } from "@/stores/use-sync-progress-store";
 
-import {
-    getResourceAccess,
-    resolveResourceAccessURL,
-    resourceIdFromStorageKey,
-    type ResourceAccessVariant,
-} from "@/services/api/resources";
+import { getResourceAccess, resolveResourceAccessURL, resourceIdFromStorageKey, type ResourceAccessVariant } from "@/services/api/resources";
+import { getLocalMediaBlob } from "@/services/file-storage";
 
 export type BrowserMediaDownload = {
     fileName: string;
@@ -26,13 +22,27 @@ export async function downloadBrowserMedia({ fileName, storageKey, url, variant 
     startBrowserDownload(await resolveBrowserMediaDownloadHref({ fileName, storageKey, url, variant }), fileName);
 }
 
+/**
+ * 本地降级媒体只存在于 IndexedDB：持久化层不再保存页面级 blob URL，
+ * 下载时按 storageKey 现取字节，并临时造一个仅供此次下载使用的地址。
+ */
+async function localMediaBlobHref(storageKey?: string) {
+    const blob = await getLocalMediaBlob(storageKey).catch(() => null);
+    if (!blob) return "";
+    const href = URL.createObjectURL(blob);
+    // 浏览器在 anchor.click() 之后才真正读取，留出与转码下载一致的回收窗口。
+    setTimeout(() => URL.revokeObjectURL(href), 10_000);
+    return href;
+}
+
 /** 换取浏览器下载地址。批量下载先并发换取（资源访问请求会合并），再逐个交给浏览器。 */
 export async function resolveBrowserMediaDownloadHref({ fileName, storageKey, url, variant = "original" }: BrowserMediaDownload) {
     const normalizedStorageKey = storageKey?.trim();
     const normalizedUrl = url?.trim();
-    const href = normalizedStorageKey && resourceIdFromStorageKey(normalizedStorageKey)
-        ? resolveResourceAccessURL((await getResourceAccess(normalizedStorageKey, "download", variant, fileName)).url)
-        : normalizedUrl;
+    const href =
+        normalizedStorageKey && resourceIdFromStorageKey(normalizedStorageKey)
+            ? resolveResourceAccessURL((await getResourceAccess(normalizedStorageKey, "download", variant, fileName)).url)
+            : (await localMediaBlobHref(normalizedStorageKey)) || normalizedUrl;
     if (!href) throw new Error("媒体资源不存在");
     return href;
 }

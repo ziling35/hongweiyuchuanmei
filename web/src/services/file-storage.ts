@@ -4,7 +4,8 @@ import { nanoid } from "nanoid";
 import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from "@/lib/user-scope";
 import { captureVideoPoster, detectVideoAudioTrackFromBlob } from "@/lib/video-poster";
 import { getResourceAccess, resolveResourceAccessURL, resourceFileUrl, resourceIdFromStorageKey, resourceStorageKey, ResourceUploadError, uploadResourceFile, type ResourceAccessVariant } from "@/services/api/resources";
-import { uploadImage, type UploadedImage } from "@/services/image-storage";
+import { isLocalMediaStorageKey } from "@/lib/canvas/canvas-ephemeral-media";
+import { getImageBlob, uploadImage, type UploadedImage } from "@/services/image-storage";
 import { getCachedResourceBlob, primeResourceBlobCache } from "@/services/resource-blob-cache";
 import { assertLocalMediaSession, localMediaSession, peekLocalMediaObjectUrl, releaseLocalMediaObjectUrls, storeLocalMediaObjectUrl } from "@/services/local-media-object-urls";
 
@@ -169,6 +170,18 @@ export function resolveVideoMediaUrl(storageKey?: string, fallback = "") {
 export async function getMediaBlob(storageKey: string, signal?: AbortSignal) {
     // 缓存下载可能由播放器等调用方共享，只取消本次等待，不中止其他调用方的读取。
     return waitForMediaOperation(() => (resourceIdFromStorageKey(storageKey) ? getCachedResourceBlob(storageKey) : store.getItem<Blob>(storageKey)), signal);
+}
+
+/**
+ * 读取本地降级媒体的字节。
+ *
+ * 持久化层不保存页面级 blob URL（刷新后必然失效），因此导出、下载、外部素材同步
+ * 这类需要真实字节的出口统一走这里：字节仍在 IndexedDB，按 storageKey 现取即可。
+ * 远端资源 key 不在此处理，调用方应继续走资源访问接口。
+ */
+export async function getLocalMediaBlob(storageKey?: string): Promise<Blob | null> {
+    if (!isLocalMediaStorageKey(storageKey)) return null;
+    return storageKey.startsWith("image:") || storageKey.startsWith("generation-image:") ? getImageBlob(storageKey) : store.getItem<Blob>(storageKey);
 }
 
 export async function setMediaBlob(storageKey: string, blob: Blob) {
