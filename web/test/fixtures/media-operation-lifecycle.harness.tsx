@@ -55,7 +55,11 @@ mock.module("localforage", () => ({
     },
 }));
 mock.module("@/lib/video-poster", () => ({ captureVideoPoster: async () => undefined, detectVideoAudioTrackFromBlob: async () => undefined }));
-mock.module("@/services/image-storage", () => ({ uploadImage: async () => undefined }));
+mock.module("@/services/image-storage", () => ({
+    uploadImage: async () => undefined,
+    // file-storage.getLocalMediaBlob 会按 storageKey 读图片字节；隔离环境里没有图片存储。
+    getImageBlob: async () => null,
+}));
 class ResourceUploadError extends Error {
     permanent = true;
 }
